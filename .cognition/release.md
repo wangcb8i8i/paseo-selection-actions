@@ -14,3 +14,7 @@
   - 翻案：用户重新登录覆盖该文件后。
 - **`npm stage` 命令需 npm ≥ 11.15**：本机默认 npm 11.6 没有 `stage` 子命令；要用只能 `npx npm@12 ...`。
   - 翻案：本机 npm 升级到 11.15+。
+- **网络一律走本机代理**：直连 github.com / registry.npmjs.org 会 75 秒后超时（或 HTTP2 framing 错）。`git push`、`npm publish`、`curl` 前先 `export https_proxy=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 all_proxy=http://127.0.0.1:7890`。
+  - 翻案：代理端口变更或直连恢复。
+- **发版最短链路**：改 `package.json` version → commit + `git tag` + push（带代理）→ 写临时 npmrc 与 expect 包装的 `npm publish`（见上条 TTY 约束）→ 用户切真实 Chrome 按一次 Touch ID → `npm view` 确认非 `0.0.0-stage` 后删 `.scratch`。
+  - 翻案：npm 支持无交互发布后。
