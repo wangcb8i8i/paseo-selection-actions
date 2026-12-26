@@ -1,0 +1,102 @@
+import { defineSettings } from "@getpaseo/plugin";
+import { z } from "zod";
+import { DEFAULT_SKELETONS, PROMPT_LIMITS } from "./prompt";
+
+export const replySchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  text: z.string().min(1),
+});
+
+export const instructionSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  body: z.string().min(1),
+});
+
+export const endpointSchema = z.object({
+  baseUrl: z.string(),
+  apiKey: z.string(),
+  model: z.string(),
+});
+
+export const skeletonSchema = z.object({
+  system: z.string().min(1),
+  user: z.string().min(1),
+});
+
+export const CONTEXT_LIMIT_BOUNDS = {
+  turns: { min: 1, max: 20 },
+  chars: { min: 100, max: 100_000 },
+} as const;
+
+export const contextLimitsSchema = z.object({
+  turns: z
+    .number()
+    .int()
+    .min(CONTEXT_LIMIT_BOUNDS.turns.min)
+    .max(CONTEXT_LIMIT_BOUNDS.turns.max)
+    .default(PROMPT_LIMITS.contextTurns),
+  chars: z
+    .number()
+    .int()
+    .min(CONTEXT_LIMIT_BOUNDS.chars.min)
+    .max(CONTEXT_LIMIT_BOUNDS.chars.max)
+    .default(PROMPT_LIMITS.contextChars),
+});
+
+export const DEFAULT_INSTRUCTION = "将用户的原始指令翻成以领域专家口吻说出的等价指令";
+
+export const settingsSchema = z.object({
+  replies: z
+    .array(replySchema)
+    .default([
+      { id: "confirm", label: "确认", text: "确认" },
+      { id: "continue", label: "继续", text: "继续" },
+      { id: "follow-plan", label: "按计划行动", text: "按计划行动" },
+    ]),
+  instructions: z
+    .array(instructionSchema)
+    .default([{ id: "default", name: "默认", body: DEFAULT_INSTRUCTION }]),
+  endpoint: endpointSchema.default({ baseUrl: "", apiKey: "", model: "" }),
+  skeletons: skeletonSchema.default({ system: DEFAULT_SKELETONS.system, user: DEFAULT_SKELETONS.user }),
+  context: contextLimitsSchema.default({ turns: PROMPT_LIMITS.contextTurns, chars: PROMPT_LIMITS.contextChars }),
+  lastInstructionId: z.string().default(""),
+});
+
+export type QuickReply = z.output<typeof replySchema>;
+export type InstructionTemplate = z.output<typeof instructionSchema>;
+export type Endpoint = z.output<typeof endpointSchema>;
+export type Skeletons = z.output<typeof skeletonSchema>;
+export type ContextLimits = z.output<typeof contextLimitsSchema>;
+export type SettingsValues = z.output<typeof settingsSchema>;
+
+export const selectionSettings = defineSettings({
+  id: "selection-actions",
+  scope: "host",
+  version: 3,
+  schema: settingsSchema,
+  migrate: (values, fromVersion) => {
+    if (!values || typeof values !== "object" || Array.isArray(values)) return values;
+    const stored = { ...(values as Record<string, unknown>) };
+    if (fromVersion < 2 && !stored.skeletons) {
+      stored.skeletons = { system: DEFAULT_SKELETONS.system, user: DEFAULT_SKELETONS.user };
+    }
+    if (fromVersion < 3 && !stored.context) {
+      stored.context = { turns: PROMPT_LIMITS.contextTurns, chars: PROMPT_LIMITS.contextChars };
+    }
+    return stored;
+  },
+});
+
+export function replyLabel(reply: QuickReply): string {
+  return reply.label.trim() || reply.text;
+}
+
+/** The instruction to use: the last one chosen, else the first configured, else the default. */
+export function pickInstruction(values: SettingsValues, id: string | null): InstructionTemplate {
+  const found = values.instructions.find((item) => item.id === id);
+  if (found) return found;
+  const last = values.instructions.find((item) => item.id === values.lastInstructionId);
+  return last ?? values.instructions[0] ?? { id: "default", name: "默认", body: DEFAULT_INSTRUCTION };
+}

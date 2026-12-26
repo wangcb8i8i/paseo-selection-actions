@@ -1,0 +1,1042 @@
+/*
+ * The floating UI: a toolbar over a selection (chat transcript or file pane),
+ * the cards it opens (comment, quick replies, prompt generation), and the card
+ * a chat marker opens for an existing annotation.
+ *
+ * Plugins have no portal, so it lives in a shadow root on `document.body`. The
+ * comment field is the one light-DOM element, slotted into the shadow tree:
+ * the app's keyboard shortcuts classify the event target, and a textarea reads
+ * as editable while anything inside a shadow root reads as its host.
+ */
+
+import { copyText } from "@getpaseo/plugin/client/ui";
+import type { Annotation } from "../../shared/annotations";
+import { replyLabel, type SettingsValues } from "../../shared/settings";
+import type { GenerationState } from "../store";
+import { logError } from "../log";
+import {
+  CHAT_SCROLL,
+  FILE_PANE,
+  agentIdAround,
+  elementOf,
+  fileContextAround,
+  isVisible,
+  readPassage,
+  rowAnchor,
+  visibleWorkspaceId,
+  web,
+  type DomButton,
+  type DomElement,
+  type DomEvent,
+  type DomHighlight,
+  type DomKeyboardEvent,
+  type DomListener,
+  type DomMouseEvent,
+  type DomRange,
+  type DomRect,
+  type DomTextArea,
+  type PassageSource,
+} from "./dom";
+import { DRAFT_HIGHLIGHT, SURFACE_CSS, applyThemeTokens, clamp, createLayer, icon } from "./theme";
+
+/** A selected passage, in a chat transcript or a file pane, ready to be acted on. */
+export interface Passage extends PassageSource {
+  source: "chat" | "file";
+  /** The chat the selection sits in; null for a file selection. */
+  agentId: string | null;
+  /** The workspace the file pane shows; null for a chat selection. */
+  workspaceId: string | null;
+  /** The selection's rendered text; finds the passage again later. */
+  anchorText: string;
+  anchor: Annotation["anchor"];
+  /** The transcript or file pane the selection came from. */
+  container: DomElement;
+}
+
+export interface TargetInfo {
+  id: string;
+  name: string;
+}
+
+export interface PopoverActions {
+  /** Whether the selected chat's agent lives on this installation's host. */
+  ownsChat(agentId: string): boolean;
+  /** Receiving chats of a workspace, most recently focused first. */
+  targets(workspaceId: string | null): TargetInfo[];
+  annotate(passage: Passage, targetAgentId: string, comment: string): Promise<void>;
+  /** Sends the note at once, as its own message, instead of queueing it for the next one. */
+  sendAnnotation(passage: Passage, targetAgentId: string, comment: string): Promise<void>;
+  quickReply(passage: Passage, targetAgentId: string, text: string): Promise<void>;
+  generationOf(cardKey: string): GenerationState;
+  /** The store keeps `cardKey` pending until the request settles. */
+  generate(cardKey: string, passage: Passage, targetAgentId: string, instructionId: string | null, rawInstruction: string): Promise<string[]>;
+  releaseGeneration(cardKey: string): void;
+  onStoreChange(listener: () => void): () => void;
+  fillComposer(passage: Passage, targetAgentId: string, text: string): Promise<void>;
+  readSettings(): Promise<SettingsValues>;
+  /** Records which instruction template was last picked, so the settings page can show its body. */
+  rememberInstruction(id: string): Promise<void>;
+  save(annotation: Annotation, comment: string): Promise<void>;
+  remove(annotation: Annotation): Promise<void>;
+  closed(annotation: Annotation): void;
+}
+
+export interface Popover {
+  showAnnotation(annotation: Annotation, anchor: () => DomRect | null, reference: DomElement): void;
+  dispose(): void;
+}
+
+interface Selected {
+  passage: Passage;
+  /** A copy of the selection's range, painted while a card is open. */
+  range: DomRange;
+  first: DomRect;
+  last: DomRect;
+  anchor: DomElement;
+}
+
+type Mode =
+  | { kind: "hidden" }
+  | { kind: "toolbar"; selected: Selected; copied?: boolean }
+  | { kind: "annotate"; selected: Selected }
+  | { kind: "quick"; selected: Selected }
+  | { kind: "prompt"; selected: Selected }
+  | { kind: "annotation"; annotation: Annotation };
+
+const GAP = 8;
+/** How long a keyboard or touch selection must hold still before the toolbar shows. */
+const SELECTION_SETTLE_MS = 300;
+/** How long the copy button shows its check before the toolbar closes. */
+const COPY_CONFIRM_MS = 700;
+/** Hover dwell before the Reply card opens or closes. */
+const HOVER_MS = 100;
+
+const POPOVER_CSS = `
+.panel { position: fixed; display: none; }
+.panel[data-mode] { display: block; }
+.toolbar { display: flex; align-items: center; gap: 2px; padding: 4px; }
+.divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--colors-border-accent); }
+.toolbar .icon-button { width: 28px; height: 28px; }
+.view { display: none; }
+.panel[data-mode="toolbar"] .view[data-view="toolbar"] { display: block; }
+.panel[data-mode="quick"] .view[data-view="toolbar"] { display: block; }
+.panel:not([data-mode="toolbar"]) .view[data-view="card"] { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: min(420px, calc(100vw - 16px)); }
+.panel[data-mode="annotation"] .view[data-view="card"],
+.panel[data-mode="quick"] .view[data-view="card"],
+.panel[data-mode="prompt"] .view[data-view="card"] { background: var(--colors-surface0); border-color: var(--colors-border); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18); }
+.panel[data-mode="quick"] .view[data-view="card"] { background: transparent; border-top: 1px solid var(--colors-border); border-radius: 0; box-shadow: none; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.close { width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--colors-foreground-muted); }
+.section { display: none; }
+.panel[data-mode="annotate"] .section[data-section="annotate"],
+.panel[data-mode="annotation"] .section[data-section="annotate"],
+.panel[data-mode="quick"] .section[data-section="quick"],
+.panel[data-mode="prompt"] .section[data-section="prompt"] { display: flex; flex-direction: column; gap: 8px; }
+.panel[data-mode="prompt"] .section[data-section="prompt"] > .action.default { align-self: flex-start; }
+.target { display: flex; flex-direction: column; gap: 4px; }
+.target[hidden] { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground); font-size: 12px; align-self: flex-start; }
+.chip:hover:not(:disabled) { background: var(--colors-surface2); }
+.chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip::after { content: "▾"; flex: 0 0 auto; font-size: 10px; color: var(--colors-foreground-muted); }
+.picker { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--colors-border); border-radius: 6px; padding: 2px; background: var(--colors-surface1); }
+.picker[hidden] { display: none; }
+.options { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow-y: auto; overflow-x: hidden; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow-y: auto; overflow-x: hidden; }
+.pill { max-width: 100%; min-width: 0; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground-muted); font-size: 12px; }
+.pill:hover:not(:disabled) { background: var(--colors-surface2); color: var(--colors-foreground); }
+.pill[data-selected="true"] { border-color: var(--colors-accent); color: var(--colors-foreground); }
+.pill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.option { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 4px 8px; border-radius: 6px; justify-content: flex-start; text-align: left; color: var(--colors-foreground); }
+.option:hover:not(:disabled), .option[data-selected="true"] { background: var(--colors-surface2); }
+.option-mark { flex: 0 0 14px; width: 14px; font-size: 12px; color: var(--colors-accent); text-align: center; }
+.option-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.option-static { font-size: 12px; color: var(--colors-foreground-muted); }
+.list { display: flex; flex-direction: column; }
+.pills-replies { max-height: 180px; }
+.candidates { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
+.candidate { display: block; width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 6px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground); font: inherit; line-height: 20px; }
+.candidate:hover:not(:disabled) { background: var(--colors-surface2); }
+.comment { max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 20px; user-select: text; -webkit-user-select: text; }
+.comment:empty, .error:empty { display: none; }
+.error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); overflow-wrap: anywhere; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
+.action { min-height: 32px; padding: 0 12px; border-radius: 12px; line-height: 18px; }
+.action:active:not(:disabled) { opacity: 0.85; }
+.action.ghost { color: var(--colors-foreground-muted); }
+.action.ghost:hover:not(:disabled) { color: var(--colors-foreground); }
+.action.default { background: var(--colors-accent); border-color: var(--colors-accent); color: var(--colors-accent-foreground); }
+.action.outline { border-color: var(--colors-border); color: var(--colors-foreground); }
+.action.outline:hover:not(:disabled) { background: var(--colors-surface2); }
+`;
+
+const MARKUP = `
+<style>${SURFACE_CSS}${POPOVER_CSS}</style>
+<div class="surface panel">
+  <div class="view" data-view="toolbar">
+    <div class="toolbar" role="toolbar" aria-label="选区动作">
+      <button class="item" data-action="annotate">Note</button>
+      <span class="divider" aria-hidden="true"></span>
+      <button class="item" data-action="quick">Reply</button>
+      <span class="divider" aria-hidden="true"></span>
+      <button class="item" data-action="prompt">Draft</button>
+      <span class="divider" aria-hidden="true"></span>
+      <button class="icon-button" data-action="copy" title="复制" aria-label="复制选区">${icon("copy")}</button>
+    </div>
+  </div>
+  <div class="view" data-view="card" role="dialog" aria-labelledby="selection-card-title">
+    <div class="header">
+      <span class="title" id="selection-card-title" data-role="title"></span>
+      <button class="close" data-action="close" aria-label="关闭">${icon("x", 16)}</button>
+    </div>
+    <div class="target" data-role="target" hidden>
+      <button class="chip" data-action="pick-target" aria-expanded="false"><span data-role="target-label"></span></button>
+      <div class="picker" data-role="target-list" hidden></div>
+    </div>
+    <div class="section" data-section="annotate"><slot name="note"></slot></div>
+    <div class="section" data-section="quick"><div class="pills pills-replies" data-role="quick-list"></div></div>
+    <div class="section" data-section="prompt">
+      <div class="pills" data-role="instruction-list"></div>
+      <slot name="prompt"></slot>
+      <div class="candidates" data-role="candidates"></div>
+    </div>
+    <div class="comment" data-role="comment"></div>
+    <div class="error" role="alert" data-role="error"></div>
+    <div class="actions">
+      <button class="action ghost" data-action="remove" hidden>删除</button>
+      <button class="action ghost" data-action="cancel">取消</button>
+      <button class="action outline" data-action="submit">加入</button>
+      <button class="action default" data-action="send-note" hidden>发送</button>
+      <button class="action default" data-action="generate" hidden>生成</button>
+    </div>
+  </div>
+</div>
+`;
+
+export function installPopover(actions: PopoverActions): Popover {
+  const { host, root } = createLayer("popover", 2147483000);
+  root.innerHTML = MARKUP;
+  const panel = root.querySelector(".panel")!;
+  const titleNode = root.querySelector('[data-role="title"]')!;
+  const commentNode = root.querySelector('[data-role="comment"]')!;
+  const errorNode = root.querySelector('[data-role="error"]')!;
+  const targetRow = root.querySelector('[data-role="target"]')!;
+  const targetLabel = root.querySelector('[data-role="target-label"]')!;
+  const targetList = root.querySelector('[data-role="target-list"]')!;
+  const quickList = root.querySelector('[data-role="quick-list"]')!;
+  const candidatesNode = root.querySelector('[data-role="candidates"]')!;
+  const instructionList = root.querySelector('[data-role="instruction-list"]')!;
+  const submitButton = root.querySelector('[data-action="submit"]') as DomButton;
+  const sendNoteButton = root.querySelector('[data-action="send-note"]') as DomButton;
+  const removeButton = root.querySelector('[data-action="remove"]') as DomButton;
+  const generateButton = root.querySelector('[data-action="generate"]') as DomButton;
+  const copyButton = root.querySelector('[data-action="copy"]') as DomButton;
+  const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
+
+  const setFieldStyle = (field: DomTextArea, entries: ReadonlyArray<readonly [string, string]>) => {
+    for (const [property, value] of entries) field.style.setProperty(property, value, "important");
+  };
+  /** A light-DOM textarea, slotted into the shadow tree so the app's key handling reads it as editable. */
+  const makeField = (slot: string): DomTextArea => {
+    const element = web.document.createElement("textarea");
+    element.setAttribute("slot", slot);
+    element.setAttribute("data-paseo-selection-field", "");
+    element.setAttribute("spellcheck", "true");
+    element.rows = 3;
+    setFieldStyle(element, [
+      ["all", "unset"],
+      ["box-sizing", "border-box"],
+      ["display", "none"],
+      ["width", "100%"],
+      ["min-height", "64px"],
+      ["max-height", "200px"],
+      ["padding", "8px"],
+      ["border", "1px solid var(--colors-border)"],
+      ["border-radius", "6px"],
+      ["outline", "none"],
+      ["background", "var(--colors-surface1)"],
+      ["color", "var(--colors-foreground)"],
+      ["caret-color", "var(--colors-foreground)"],
+      ["font-family", "var(--pa-font)"],
+      ["font-size", "14px"],
+      ["line-height", "20px"],
+      ["white-space", "pre-wrap"],
+      ["overflow-wrap", "anywhere"],
+      ["overflow-y", "auto"],
+      ["resize", "none"],
+      ["user-select", "text"],
+      ["-webkit-user-select", "text"],
+      ["cursor", "text"],
+    ]);
+    host.appendChild(element);
+    return element;
+  };
+  const showField = (field: DomTextArea, visible: boolean) => {
+    field.hidden = !visible;
+    setFieldStyle(field, [["display", visible ? "block" : "none"]]);
+  };
+  const noteField = makeField("note");
+  const promptField = makeField("prompt");
+  promptField.addEventListener("input", () => syncGenerateDisabled());
+  const visibleField = (): DomTextArea => (noteField.hidden ? promptField : noteField);
+
+  const draft = createDraftHighlight();
+
+  let mode: Mode = { kind: "hidden" };
+  let busy = false;
+  let pending = 0;
+  let flashTimer = 0;
+  let cardChat: DomElement | null = null;
+  let cardAnchor: { rect: () => DomRect | null; align: "center" | "end" } | null = null;
+  let targets: TargetInfo[] = [];
+  let targetAgentId: string | null = null;
+  let repliesById = new Map<string, string>();
+  let instructionId: string | null = null;
+  let cardKey = "";
+  let cardSerial = 0;
+  let hoverTimer = 0;
+  let quickHover = false;
+  let quickHoverRect: DomRect | null = null;
+
+  const placeCard = () => {
+    if (mode.kind === "quick") {
+      fitPanelInViewport();
+      return;
+    }
+    const rect = cardAnchor?.rect();
+    if (cardAnchor && rect) place(rect, "below", cardAnchor.align);
+  };
+
+  const fitPanelInViewport = () => {
+    const current = (property: string) => Number.parseFloat(panel.style.getPropertyValue(property)) || 0;
+    const { innerWidth, innerHeight } = web.window;
+    const left = clamp(current("left"), GAP, innerWidth - panel.offsetWidth - GAP);
+    const top = clamp(current("top"), GAP, innerHeight - panel.offsetHeight - GAP);
+    panel.style.setProperty("left", `${Math.round(left)}px`);
+    panel.style.setProperty("top", `${Math.round(top)}px`);
+  };
+
+  const place = (anchor: DomRect, prefer: "above" | "below", align: "center" | "end") => {
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    const { innerWidth, innerHeight } = web.window;
+    const preferredLeft = align === "center" ? anchor.left + anchor.width / 2 - width / 2 : anchor.right - width;
+    const left = clamp(preferredLeft, GAP, innerWidth - width - GAP);
+    const above = anchor.top - height - GAP;
+    const below = anchor.bottom + GAP;
+    const fitsAbove = above >= GAP;
+    const fitsBelow = below + height <= innerHeight - GAP;
+    const top =
+      prefer === "above"
+        ? fitsAbove || !fitsBelow
+          ? above
+          : below
+        : fitsBelow || !fitsAbove
+          ? below
+          : above;
+    panel.style.setProperty("left", `${Math.round(left)}px`);
+    panel.style.setProperty("top", `${Math.round(clamp(top, GAP, innerHeight - height - GAP))}px`);
+  };
+
+  const clearHoverTimer = () => {
+    web.window.clearTimeout(hoverTimer);
+    hoverTimer = 0;
+  };
+
+  const inQuickHoverZone = (x: number, y: number): boolean => {
+    const within = (rect: DomRect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    return (quickHoverRect !== null && within(quickHoverRect)) || within(panel.getBoundingClientRect());
+  };
+
+  const releaseCard = () => {
+    const key = cardKey;
+    cardKey = "";
+    if (key) actions.releaseGeneration(key);
+  };
+
+  const syncGenerateDisabled = () => {
+    if (mode.kind !== "prompt") return;
+    const state = actions.generationOf(cardKey);
+    generateButton.disabled = busy || state.pending || promptField.value.trim().length === 0;
+  };
+
+  const syncGenerateState = () => {
+    if (mode.kind !== "prompt") return;
+    const state = actions.generationOf(cardKey);
+    generateButton.textContent = state.pending ? "生成中" : state.hasCandidates ? "重新生成" : "生成";
+    syncGenerateDisabled();
+  };
+
+  const setBusy = (value: boolean) => {
+    busy = value;
+    noteField.readOnly = value;
+    promptField.readOnly = value;
+    for (const action of ["submit", "cancel", "remove", "close", "generate", "pick-target", "send-note"]) {
+      button(action).disabled = value;
+    }
+    syncGenerateDisabled();
+  };
+
+  const hide = () => {
+    web.window.clearTimeout(flashTimer);
+    clearHoverTimer();
+    quickHover = false;
+    quickHoverRect = null;
+    const closing = mode;
+    mode = { kind: "hidden" };
+    releaseCard();
+    cardChat = null;
+    cardAnchor = null;
+    draft?.clear();
+    setBusy(false);
+    noteField.value = "";
+    promptField.value = "";
+    errorNode.textContent = "";
+    panel.removeAttribute("data-mode");
+    if (closing.kind === "annotation") actions.closed(closing.annotation);
+  };
+
+  const selectMode = (kind: string, reference: DomElement) => {
+    applyThemeTokens(host, reference);
+    errorNode.textContent = "";
+    panel.setAttribute("data-mode", kind);
+  };
+
+  const showToolbar = (selected: Selected) => {
+    clearHoverTimer();
+    quickHover = false;
+    quickHoverRect = null;
+    mode = { kind: "toolbar", selected };
+    copyButton.innerHTML = icon("copy");
+    selectMode("toolbar", selected.anchor);
+    place(selected.first, "above", "center");
+  };
+
+  const showError = (cause: unknown) => {
+    errorNode.textContent = cause instanceof Error ? cause.message : String(cause);
+  };
+
+  /** Runs `work` with the controls disabled; closes on success, shows the error otherwise. */
+  const run = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    errorNode.textContent = "";
+    try {
+      await work();
+      hide();
+    } catch (cause) {
+      setBusy(false);
+      showError(cause);
+      const field = visibleField();
+      if (!field.hidden) field.focus({ preventScroll: true });
+    }
+  };
+
+  /** The chat selection's recipient is its own chat; a file selection picks one. */
+  const resolveTarget = (selected: Selected): string | null => {
+    const { passage } = selected;
+    if (passage.source === "chat") return passage.agentId;
+    if (targetAgentId && targets.some((item) => item.id === targetAgentId)) return targetAgentId;
+    return targets[0]?.id ?? null;
+  };
+
+  /** One single-select row: a fixed check slot, then a label that truncates. */
+  const optionRow = (
+    action: string,
+    attributes: Record<string, string>,
+    label: string,
+    selected: boolean,
+  ): DomButton => {
+    const entry = web.document.createElement("button") as DomButton;
+    entry.setAttribute("class", "option");
+    entry.setAttribute("data-action", action);
+    entry.setAttribute("data-selected", String(selected));
+    for (const [name, value] of Object.entries(attributes)) entry.setAttribute(name, value);
+    const mark = web.document.createElement("span");
+    mark.setAttribute("class", "option-mark");
+    mark.textContent = selected ? "✓" : "";
+    const text = web.document.createElement("span");
+    text.setAttribute("class", "option-label");
+    text.textContent = label;
+    entry.appendChild(mark);
+    entry.appendChild(text);
+    entry.title = label;
+    return entry;
+  };
+
+  /** One pill of a single-select group: the label only, selection carried by colour. */
+  const pillRow = (
+    action: string,
+    attributes: Record<string, string>,
+    label: string,
+    selected: boolean,
+  ): DomButton => {
+    const entry = web.document.createElement("button") as DomButton;
+    entry.setAttribute("class", "pill");
+    entry.setAttribute("data-action", action);
+    entry.setAttribute("data-selected", String(selected));
+    entry.setAttribute("aria-pressed", String(selected));
+    for (const [name, value] of Object.entries(attributes)) entry.setAttribute(name, value);
+    const text = web.document.createElement("span");
+    text.textContent = label;
+    entry.appendChild(text);
+    entry.title = label;
+    return entry;
+  };
+
+  const renderTargetRow = (selected: Selected) => {
+    const { passage } = selected;
+    if (passage.source !== "file") {
+      targetRow.hidden = true;
+      return;
+    }
+    targets = actions.targets(passage.workspaceId);
+    const chosen = resolveTarget(selected);
+    targetRow.hidden = false;
+    targetLabel.textContent = chosen ? `发到：${targets.find((item) => item.id === chosen)?.name ?? chosen}` : "这个工作区还没有会话";
+    targetList.innerHTML = "";
+    for (const item of targets) {
+      targetList.appendChild(optionRow("target", { "data-agent-id": item.id }, item.name, item.id === chosen));
+    }
+  };
+
+  const openCard = (kind: "annotate" | "quick" | "prompt", selected: Selected, byHover = false) => {
+    clearHoverTimer();
+    quickHover = kind === "quick" && byHover;
+    if (!quickHover) quickHoverRect = null;
+    releaseCard();
+    cardSerial += 1;
+    cardKey = `card-${cardSerial}`;
+    mode = { kind, selected };
+    const { passage } = selected;
+    selectMode(kind, selected.anchor);
+    cardChat = passage.source === "chat" ? passage.container : null;
+    draft?.clear();
+    draft?.add(selected.range);
+    titleNode.textContent = kind === "annotate" ? "Note" : kind === "quick" ? "Reply" : "Draft";
+    commentNode.textContent = "";
+    targetList.hidden = true;
+    candidatesNode.innerHTML = "";
+    showField(noteField, kind === "annotate");
+    showField(promptField, kind === "prompt");
+    noteField.value = "";
+    promptField.value = "";
+    noteField.placeholder = "写一句批注（可留空，只引用原文）…";
+    promptField.placeholder = "写一句你的要求，例如：把这段改短一点…";
+    submitButton.hidden = kind !== "annotate";
+    submitButton.textContent = "加入";
+    sendNoteButton.hidden = kind !== "annotate";
+    generateButton.hidden = kind !== "prompt";
+    button("cancel").hidden = false;
+    removeButton.hidden = true;
+    renderTargetRow(selected);
+    const { range } = selected;
+    cardAnchor = {
+      rect: () => {
+        const rects = range.getClientRects();
+        return rects.length > 0 ? rects[rects.length - 1]! : selected.last;
+      },
+      align: "center",
+    };
+    placeCard();
+    if (kind === "annotate") noteField.focus({ preventScroll: true });
+    if (kind === "prompt") promptField.focus({ preventScroll: true });
+    if (kind === "quick") void fillQuickList();
+    if (kind === "prompt") {
+      syncGenerateState();
+      void fillPromptCard();
+    }
+  };
+
+  const loadSettings = async (): Promise<SettingsValues | null> => {
+    try {
+      const values = await actions.readSettings();
+      instructionId = instructionId ?? (values.lastInstructionId || values.instructions[0]?.id || null);
+      return values;
+    } catch (cause) {
+      showError(cause);
+      return null;
+    }
+  };
+
+  const fillQuickList = async () => {
+    const values = await loadSettings();
+    if (!values || mode.kind !== "quick") return;
+    repliesById = new Map(values.replies.map((reply) => [reply.id, reply.text]));
+    quickList.innerHTML = "";
+    if (values.replies.length === 0) {
+      const empty = web.document.createElement("div");
+      empty.textContent = "还没有快捷回复，去「设置 → 选区动作」里添加";
+      empty.setAttribute("class", "option-static");
+      quickList.appendChild(empty);
+      return;
+    }
+    for (const reply of values.replies) {
+      const entry = web.document.createElement("button") as DomButton;
+      entry.setAttribute("class", "pill");
+      entry.setAttribute("data-action", "reply");
+      entry.setAttribute("data-reply-id", reply.id);
+      const text = web.document.createElement("span");
+      text.textContent = replyLabel(reply);
+      entry.appendChild(text);
+      entry.title = reply.text;
+      quickList.appendChild(entry);
+    }
+    placeCard();
+  };
+
+  const fillPromptCard = async () => {
+    const values = await loadSettings();
+    if (!values || mode.kind !== "prompt") return;
+    instructionList.innerHTML = "";
+    if (values.instructions.length === 0) {
+      const line = web.document.createElement("div");
+      line.setAttribute("class", "option-static");
+      line.textContent = "还没有指令模板，去「设置 → 选区动作」里添加";
+      instructionList.appendChild(line);
+    } else {
+      for (const item of values.instructions) {
+        instructionList.appendChild(
+          pillRow("instruction", { "data-instruction-id": item.id }, item.name, item.id === instructionId),
+        );
+      }
+    }
+    placeCard();
+  };
+
+  const showAnnotation = (annotation: Annotation, anchor: () => DomRect | null, reference: DomElement) => {
+    releaseCard();
+    mode = { kind: "annotation", annotation };
+    draft?.clear();
+    selectMode("annotation", reference);
+    cardChat = reference;
+    const isPending = annotation.status === "pending";
+    titleNode.textContent = isPending ? "批注" : "已发送的批注";
+    showField(noteField, isPending);
+    showField(promptField, false);
+    noteField.value = isPending ? annotation.comment : "";
+    noteField.placeholder = "写一句批注（可留空，只引用原文）…";
+    commentNode.textContent = isPending ? "" : annotation.comment;
+    removeButton.hidden = false;
+    button("cancel").hidden = true;
+    submitButton.hidden = !isPending;
+    submitButton.textContent = "保存";
+    sendNoteButton.hidden = true;
+    generateButton.hidden = true;
+    targetRow.hidden = true;
+    candidatesNode.innerHTML = "";
+    cardAnchor = { rect: anchor, align: "end" };
+    placeCard();
+    if (isPending) {
+      noteField.focus({ preventScroll: true });
+      noteField.setSelectionRange(noteField.value.length, noteField.value.length);
+    }
+  };
+
+  const currentSelected = (): Selected | null => {
+    const current = mode;
+    if (current.kind === "annotate" || current.kind === "quick" || current.kind === "prompt") {
+      return current.selected;
+    }
+    return null;
+  };
+
+  const toolbarSelected = (): Selected | null =>
+    mode.kind === "toolbar" || mode.kind === "quick" ? mode.selected : null;
+
+  const submit = () => {
+    const current = mode;
+    if (current.kind === "annotate") {
+      const target = resolveTarget(current.selected);
+      if (!target) {
+        showError("这个工作区还没有会话，先开一个会话再批注");
+        return;
+      }
+      const text = noteField.value.trim();
+      void run(() => actions.annotate(current.selected.passage, target, text));
+    } else if (current.kind === "annotation") {
+      if (current.annotation.status !== "pending") {
+        hide();
+        return;
+      }
+      const text = noteField.value.trim();
+      void run(() => actions.save(current.annotation, text));
+    }
+  };
+
+  const sendNote = () => {
+    const current = mode;
+    if (current.kind !== "annotate") return;
+    const target = resolveTarget(current.selected);
+    if (!target) {
+      showError("这个工作区还没有会话，先开一个会话再发送");
+      return;
+    }
+    const text = noteField.value.trim();
+    void run(() => actions.sendAnnotation(current.selected.passage, target, text));
+  };
+
+  const sendReply = (replyId: string) => {
+    const current = mode;
+    if (current.kind !== "quick") return;
+    const target = resolveTarget(current.selected);
+    if (!target) {
+      showError("这个工作区还没有会话");
+      return;
+    }
+    const text = repliesById.get(replyId);
+    if (!text) return;
+    void run(() => actions.quickReply(current.selected.passage, target, text));
+  };
+
+  const generate = () => {
+    const current = mode;
+    if (current.kind !== "prompt") return;
+    const target = resolveTarget(current.selected);
+    if (!target) {
+      showError("这个工作区还没有会话");
+      return;
+    }
+    const rawInstruction = promptField.value.trim();
+    if (!rawInstruction) {
+      showError("先写一句你的要求，再点生成");
+      promptField.focus({ preventScroll: true });
+      return;
+    }
+    const key = cardKey;
+    if (actions.generationOf(key).pending) return;
+    errorNode.textContent = "";
+    candidatesNode.innerHTML = "";
+    void (async () => {
+      try {
+        const prompts = await actions.generate(key, current.selected.passage, target, instructionId, rawInstruction);
+        if (mode.kind !== "prompt" || cardKey !== key) return;
+        for (const [index, text] of prompts.entries()) {
+          const entry = web.document.createElement("button") as DomButton;
+          entry.setAttribute("class", "candidate");
+          entry.setAttribute("data-action", "candidate");
+          entry.setAttribute("data-index", String(index));
+          entry.textContent = text;
+          candidatesNode.appendChild(entry);
+        }
+        placeCard();
+      } catch (cause) {
+        if (mode.kind === "prompt" && cardKey === key) showError(cause);
+      }
+    })();
+  };
+
+  const chooseCandidate = (buttonNode: DomButton) => {
+    const current = mode;
+    if (current.kind !== "prompt") return;
+    const target = resolveTarget(current.selected);
+    const text = buttonNode.textContent ?? "";
+    if (!target || !text.trim()) return;
+    void run(() => actions.fillComposer(current.selected.passage, target, text));
+  };
+
+  const copy = () => {
+    const current = mode;
+    if (current.kind !== "toolbar" && current.kind !== "quick") return;
+    const target = copyButton;
+    copyText(current.selected.passage.quote.trim()).then(
+      () => {
+        if (mode.kind === "toolbar") mode = { ...mode, copied: true };
+        else if (mode.kind !== "quick") return;
+        target.innerHTML = icon("check");
+        web.window.clearTimeout(flashTimer);
+        flashTimer = web.window.setTimeout(hide, COPY_CONFIRM_MS);
+      },
+      (cause: unknown) => logError("Could not copy the selection", cause),
+    );
+  };
+
+  const handlers: Record<string, (pressed: DomButton) => void> = {
+    annotate: () => {
+      const selected = toolbarSelected();
+      if (selected) openCard("annotate", selected);
+    },
+    quick: () => {
+      if (mode.kind === "quick") hide();
+      else if (mode.kind === "toolbar") openCard("quick", mode.selected);
+    },
+    prompt: () => {
+      const selected = toolbarSelected();
+      if (selected) openCard("prompt", selected);
+    },
+    copy,
+    cancel: hide,
+    close: hide,
+    submit,
+    "send-note": sendNote,
+    remove: () => {
+      const current = mode;
+      if (current.kind === "annotation") void run(() => actions.remove(current.annotation));
+    },
+    generate,
+    "pick-target": () => {
+      const open = targetList.hidden;
+      targetList.hidden = !open;
+      button("pick-target").setAttribute("aria-expanded", String(open));
+      placeCard();
+    },
+    target: (pressed) => {
+      const agentId = pressed.getAttribute("data-agent-id");
+      if (!agentId) return;
+      targetAgentId = agentId;
+      targetList.hidden = true;
+      const selected = currentSelected();
+      if (selected) renderTargetRow(selected);
+      placeCard();
+    },
+    instruction: (pressed) => {
+      const id = pressed.getAttribute("data-instruction-id");
+      if (!id) return;
+      instructionId = id;
+      void actions.rememberInstruction(id).catch((error: unknown) => logError("Could not remember the instruction", error));
+      if (mode.kind === "prompt") void fillPromptCard();
+    },
+    reply: (pressed) => {
+      const id = pressed.getAttribute("data-reply-id");
+      if (id) sendReply(id);
+    },
+    candidate: (pressed) => chooseCandidate(pressed),
+  };
+
+  const onPanelPointerDown: DomListener = (event) => {
+    if (event.target !== noteField && event.target !== promptField) event.preventDefault();
+  };
+  const onPanelClick: DomListener = (event) => {
+    const pressed = elementOf(event.target)?.closest("button[data-action]") as DomButton | null;
+    const action = pressed?.getAttribute("data-action");
+    if (!pressed || !action || pressed.disabled) return;
+    handlers[action]?.(pressed);
+  };
+  panel.addEventListener("mousedown", onPanelPointerDown);
+  panel.addEventListener("click", onPanelClick);
+
+  const replyButton = button("quick");
+  const onReplyEnter: DomListener = () => {
+    if (mode.kind !== "toolbar" || mode.copied) return;
+    clearHoverTimer();
+    hoverTimer = web.window.setTimeout(() => {
+      hoverTimer = 0;
+      if (mode.kind !== "toolbar" || mode.copied) return;
+      quickHoverRect = replyButton.getBoundingClientRect();
+      openCard("quick", mode.selected, true);
+    }, HOVER_MS);
+  };
+  const onReplyLeave: DomListener = () => {
+    if (mode.kind === "toolbar") clearHoverTimer();
+  };
+  const scheduleHoverClose = () => {
+    if (hoverTimer !== 0) return;
+    hoverTimer = web.window.setTimeout(() => {
+      hoverTimer = 0;
+      if (quickHover) hide();
+    }, HOVER_MS);
+  };
+  const onHoverPointerMove: DomListener = (raw) => {
+    if (!quickHover) return;
+    const event = raw as DomMouseEvent;
+    if (inQuickHoverZone(event.clientX, event.clientY)) clearHoverTimer();
+    else scheduleHoverClose();
+  };
+  const onHoverPointerGone: DomListener = () => {
+    if (quickHover) scheduleHoverClose();
+  };
+  replyButton.addEventListener("pointerenter", onReplyEnter);
+  replyButton.addEventListener("pointerleave", onReplyLeave);
+  web.document.addEventListener("pointermove", onHoverPointerMove, true);
+  web.document.addEventListener("pointerleave", onHoverPointerGone);
+
+  const onCardKeyDown: DomListener = (raw) => {
+    if (mode.kind === "hidden" || mode.kind === "toolbar") return;
+    const event = raw as DomKeyboardEvent;
+    if (event.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+    } else if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.altKey &&
+      (event.target === noteField || event.target === promptField)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (mode.kind === "prompt") generate();
+      else if (mode.kind === "annotate" && event.target === noteField) sendNote();
+      else submit();
+    }
+  };
+  web.window.addEventListener("keydown", onCardKeyDown, true);
+  const stopStoreWatch = actions.onStoreChange(syncGenerateState);
+
+  const sync = () => {
+    pending = 0;
+    if (mode.kind !== "hidden" && mode.kind !== "toolbar") return;
+    if (mode.kind === "toolbar" && mode.copied) return;
+    const selected = readSelection(host, actions);
+    if (selected) showToolbar(selected);
+    else if (mode.kind === "toolbar") hide();
+  };
+  const schedule = (delay = 0) => {
+    web.window.clearTimeout(pending);
+    pending = web.window.setTimeout(sync, delay);
+  };
+  const inside = (event: DomEvent) => event.target !== null && host.contains(event.target);
+
+  let pointerDown = false;
+  const onPointerDown: DomListener = (event) => {
+    pointerDown = true;
+    if (mode.kind === "hidden" || inside(event)) return;
+    if (mode.kind === "annotate") submit();
+    else hide();
+  };
+  const onPointerUp: DomListener = (event) => {
+    pointerDown = false;
+    if (!inside(event)) schedule();
+  };
+  const onSelectionChange: DomListener = () => {
+    const selection = web.window.getSelection();
+    if (!selection || selection.isCollapsed) {
+      if (mode.kind === "toolbar" && !mode.copied) hide();
+      return;
+    }
+    if (!pointerDown && (mode.kind === "hidden" || mode.kind === "toolbar")) schedule(SELECTION_SETTLE_MS);
+  };
+  const onViewportChange: DomListener = () => {
+    if (mode.kind === "toolbar") schedule();
+    else if (mode.kind !== "hidden") placeCard();
+  };
+
+  const { document, window } = web;
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointerup", onPointerUp, true);
+  document.addEventListener("pointercancel", onPointerUp, true);
+  document.addEventListener("selectionchange", onSelectionChange);
+  window.addEventListener("scroll", onViewportChange, true);
+  window.addEventListener("resize", onViewportChange);
+
+  let watchFrame = 0;
+  const watchCard = () => {
+    watchFrame = 0;
+    if (cardChat && !(cardChat.isConnected && isVisible(cardChat))) hide();
+  };
+  const cardObserver = new web.MutationObserver(() => {
+    if (cardChat && watchFrame === 0) watchFrame = window.requestAnimationFrame(watchCard);
+  });
+  cardObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["style", "class"],
+  });
+
+  return {
+    showAnnotation,
+    dispose() {
+      stopStoreWatch();
+      mode = { kind: "hidden" };
+      releaseCard();
+      clearHoverTimer();
+      quickHover = false;
+      quickHoverRect = null;
+      replyButton.removeEventListener("pointerenter", onReplyEnter);
+      replyButton.removeEventListener("pointerleave", onReplyLeave);
+      document.removeEventListener("pointermove", onHoverPointerMove, true);
+      document.removeEventListener("pointerleave", onHoverPointerGone);
+      window.clearTimeout(pending);
+      window.clearTimeout(flashTimer);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerUp, true);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("keydown", onCardKeyDown, true);
+      cardObserver.disconnect();
+      window.cancelAnimationFrame(watchFrame);
+      draft?.clear();
+      web.CSS?.highlights?.delete(DRAFT_HIGHLIGHT);
+      host.remove();
+    },
+  };
+}
+
+/**
+ * The live selection, or null unless it is non-empty and sits inside one chat
+ * transcript or one file pane this installation can act on.
+ */
+function readSelection(ignore: DomElement, actions: PopoverActions): Selected | null {
+  const selection = web.window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  const anchorText = selection.toString();
+  if (!anchorText.trim()) return null;
+
+  const range = selection.getRangeAt(0);
+  const start = elementOf(range.startContainer);
+  const end = elementOf(range.endContainer);
+  if (!start || !end || ignore.contains(start)) return null;
+
+  const rects = range.getClientRects();
+  const bounds = range.getBoundingClientRect();
+  const first = rects.length > 0 ? rects[0]! : bounds;
+  const last = rects.length > 0 ? rects[rects.length - 1]! : bounds;
+  if (first.width === 0 && first.height === 0) return null;
+
+  const transcript = start.closest(CHAT_SCROLL);
+  if (transcript && end.closest(CHAT_SCROLL) === transcript) {
+    const agentId = agentIdAround(transcript);
+    if (!agentId || !actions.ownsChat(agentId)) return null;
+    return {
+      passage: {
+        source: "chat",
+        agentId,
+        workspaceId: null,
+        ...readPassage(selection, range, start),
+        anchorText,
+        anchor: rowAnchor(start),
+        container: transcript,
+      },
+      range: range.cloneRange(),
+      first,
+      last,
+      anchor: start,
+    };
+  }
+
+  const pane = start.closest(FILE_PANE);
+  if (pane && isVisible(pane) && end.closest(FILE_PANE) === pane) {
+    const context = fileContextAround(start);
+    if (!context.path) return null;
+    return {
+      passage: {
+        source: "file",
+        agentId: null,
+        workspaceId: context.workspaceId ?? visibleWorkspaceId(),
+        quote: selection.toString(),
+        code: null,
+        anchorText,
+        anchor: { kind: "file", path: context.path, lineStart: null, lineEnd: null },
+        container: pane,
+      },
+      range: range.cloneRange(),
+      first,
+      last,
+      anchor: start,
+    };
+  }
+  return null;
+}
+
+function createDraftHighlight(): DomHighlight | null {
+  const { Highlight, CSS } = web;
+  if (!Highlight || !CSS?.highlights) return null;
+  const highlight = new Highlight();
+  CSS.highlights.set(DRAFT_HIGHLIGHT, highlight);
+  return highlight;
+}
