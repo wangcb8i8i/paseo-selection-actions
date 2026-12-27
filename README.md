@@ -39,10 +39,8 @@ A directory install reloads from your source: run `paseo plugin reload selection
 
 Requires Paseo 0.22.1 or later. Works in the desktop app: mobile platforms use the system selection menu, which a plugin cannot extend.
 
-Disable `paseo-annotations` and `paseo-quick-replies` first — this plugin replaces both.
-
 Open **Settings > Plugins > 选区动作** to fill in quick replies, instruction templates, the LLM endpoint for Draft, and the context limits.
 
 ## Licence
 
-MIT. Parts of the selection handling, chat markers, composer send hook, and annotation store adapt `paseo-annotations` by neunzig-zehn and `paseo-quote` by Chechulin Serhii; see [NOTICE.md](./NOTICE.md).
+MIT. See [LICENSE](./LICENSE).

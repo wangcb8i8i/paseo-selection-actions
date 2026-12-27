@@ -20,7 +20,6 @@
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
-    "NOTICE.md",
     "OVERVIEW.*.md",
     "index.client.ts",
     "index.client.tsx",

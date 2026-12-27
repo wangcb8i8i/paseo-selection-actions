@@ -1,9 +1,6 @@
 /**
  * Text shaping for annotations and quick replies. Pure functions, no DOM and no
  * React Native.
- *
- * `normalize` and the block layout are adapted from paseo-annotations; see
- * NOTICE.md.
  */
 
 import type { Annotation } from "../shared/annotations";
