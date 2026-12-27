@@ -51,9 +51,11 @@ export const settingsSchema = z.object({
   replies: z
     .array(replySchema)
     .default([
-      { id: "confirm", label: "确认", text: "确认" },
-      { id: "continue", label: "继续", text: "继续" },
-      { id: "follow-plan", label: "按计划行动", text: "按计划行动" },
+      { id: "follow-plan", label: "Take action", text: "Take action on this" },
+      { id: "tell-more", label: "Tell more", text: "Can you expand on this?" },
+      { id: "explain-why", label: "Explain why", text: "Why is this the case？ Walk me through the reasoning." },
+      { id: "give-example", label: "Give example", text: "Can you show a concrete example of this?" },
+      { id: "show-me", label: "Show me", text: "Show me this in a visual way." },
     ]),
   instructions: z
     .array(instructionSchema)
