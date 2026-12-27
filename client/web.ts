@@ -7,6 +7,7 @@ import { selectionSettings, settingsSchema, type SettingsValues } from "../share
 import { sendQueued } from "./actions";
 import type { AgentDirectory } from "./agents";
 import { anchorLabel, formatBlock, formatQuickReply, paragraphAfter } from "./format";
+import { installRewindCleanup } from "./rewind";
 import type { AnnotationStore } from "./store";
 import {
   currentServerId,
@@ -161,9 +162,11 @@ export function installWebSelectionActions(
   markers = installed;
   installedMarkers = installed;
   const removeSendHook = installSendHook(store);
+  const removeRewindCleanup = installRewindCleanup(client.paseo, store, agents);
 
   return () => {
     if (installedMarkers === installed) installedMarkers = null;
+    removeRewindCleanup();
     removeSendHook();
     installed.dispose();
     popover.dispose();

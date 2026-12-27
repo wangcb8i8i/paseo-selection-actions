@@ -23,6 +23,8 @@ export interface AgentDirectory {
   /** Agents of one workspace, in the order the daemon lists them. */
   inWorkspace(workspaceId: string): AgentInfo[];
   all(): AgentInfo[];
+  /** Fires whenever the known agents change. */
+  subscribe(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -34,17 +36,24 @@ const nameOf = (agent: { id: string; title?: unknown; name?: unknown }): string 
 
 export function observeAgents(client: PluginClientContext, observer?: AgentObserver): AgentDirectory {
   const known = new Map<string, AgentInfo>();
+  const listeners = new Set<() => void>();
   const lifetime = new AbortController();
+  const notify = () => {
+    for (const listener of [...listeners]) listener();
+  };
 
   const upsert = (agent: { id: string; workspaceId?: string | null; title?: unknown; name?: unknown }) => {
     if (!agent.workspaceId) return;
     const next: AgentInfo = { id: agent.id, workspaceId: agent.workspaceId, name: nameOf(agent) };
+    const before = known.get(agent.id);
     known.set(agent.id, next);
     observer?.upsert({ id: next.id, workspaceId: next.workspaceId });
+    if (!before || before.workspaceId !== next.workspaceId || before.name !== next.name) notify();
   };
   const remove = (agentId: string) => {
     if (!known.delete(agentId)) return;
     observer?.remove(agentId);
+    notify();
   };
 
   // An owned list subscription delivers existing agents, then updates, and a
@@ -76,9 +85,14 @@ export function observeAgents(client: PluginClientContext, observer?: AgentObser
     inWorkspace: (workspaceId) =>
       [...known.values()].filter((agent) => agent.workspaceId === workspaceId),
     all: () => [...known.values()],
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     dispose() {
       lifetime.abort();
       known.clear();
+      listeners.clear();
     },
   };
 }
