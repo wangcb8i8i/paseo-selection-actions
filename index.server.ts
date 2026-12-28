@@ -3,9 +3,16 @@ import { pickInstruction, selectionSettings } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
 import { testEndpointRpc } from "./shared/endpoint";
 import { dispatchRpc } from "./shared/dispatch";
+import {
+  deleteDispatchJobs,
+  dispatchJobsSubscription,
+  listDispatchJobs,
+  markDispatchJobsRead,
+} from "./shared/dispatch-jobs";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
 import { listDrafts, removeDraft, saveDraft } from "./shared/drafts";
 import { SelectionUnitStore } from "./server/store";
+import { DispatchJobStore } from "./server/dispatch-job-store";
 import { DispatchLinkStore } from "./server/dispatch-store";
 import { startDispatch } from "./server/dispatch";
 import { readRecentConversation } from "./server/context";
@@ -14,7 +21,29 @@ import { probeEndpoint, requestPrompts } from "./server/llm";
 export default function contribute(server: PluginServerContext) {
   const store = new SelectionUnitStore();
   const links = new DispatchLinkStore();
+  const jobs = new DispatchJobStore();
   const settings = server.registerSettings(selectionSettings);
+
+  server.handle(listDispatchJobs, async () => ({ jobs: await jobs.list() }));
+  server.handle(markDispatchJobsRead, async ({ jobIds }) => {
+    await jobs.markRead(jobIds);
+    return {};
+  });
+  server.handle(deleteDispatchJobs, async ({ jobIds }) => {
+    await jobs.remove(jobIds);
+    return {};
+  });
+  server.handle(dispatchJobsSubscription, async (_input, context) => {
+    const push = () => {
+      void jobs
+        .list()
+        .then((list) => context.push({ jobs: list }))
+        .catch((error: unknown) => console.error("[selection-actions] could not push dispatch jobs", error));
+    };
+    const unsubscribe = jobs.subscribe(push);
+    push();
+    return () => unsubscribe();
+  });
 
   server.handle(listAnnotations, async () => ({ annotations: await store.annotations() }));
   server.handle(saveAnnotations, async ({ annotations }) => {
@@ -58,6 +87,7 @@ export default function contribute(server: PluginServerContext) {
       notifications: server.notifications,
       limits: state.values.context,
       links,
+      jobs,
     });
   });
 

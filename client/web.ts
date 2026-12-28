@@ -2,7 +2,7 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
-import { generatePromptRpc } from "../shared/prompt";
+import { formatQuoteLine, generatePromptRpc } from "../shared/prompt";
 import { dispatchRpc } from "../shared/dispatch";
 import { selectionFieldsOf } from "../shared/selection";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
@@ -138,6 +138,15 @@ export function installWebSelectionActions(
       if (!isVisible(input)) revealAgentTab(targetAgentId);
       input.focus({ preventScroll: true });
     },
+    dispatchParentOf: (agentId) => agents.info(agentId)?.dispatchParent ?? null,
+    async sendBack(passage: Passage, parentAgentId: string) {
+      const workspaceId =
+        agents.info(parentAgentId)?.workspaceId ??
+        (passage.agentId ? agents.info(passage.agentId)?.workspaceId : null);
+      if (!workspaceId) throw new Error("找不到父会话所在的工作区");
+      const text = formatQuoteLine(passage.quote.trim(), "来自 Dispatch 子会话");
+      await insertIntoAgentComposer({ workspaceId, agentId: parentAgentId }, text);
+    },
     async readSettings(): Promise<SettingsValues> {
       const result = await client.rpc(settingsRpc(selectionSettings.id).read, {});
       if (result.status !== "ready") throw new Error(`设置不可用：${result.error}`);
@@ -199,4 +208,46 @@ export function installWebSelectionActions(
 /** Shows an annotated chat passage and opens its card there; false when it is not on screen. */
 export function editAnnotationInChat(annotation: Annotation): boolean {
   return installedMarkers?.reveal(annotation, { edit: true }) ?? false;
+}
+
+/** Opens an agent's tab on the web client; false when the DOM route is unavailable. */
+export function openAgentInTab(target: { workspaceId: string; agentId: string }): boolean {
+  if (Platform.OS !== "web" || !isWebDom()) return false;
+  const serverId = currentServerId();
+  if (!serverId) return false;
+  openAgentTab({ serverId, workspaceId: target.workspaceId, agentId: target.agentId });
+  return true;
+}
+
+/** Appends a paragraph to an agent's composer as a real edit, opening its tab when needed. */
+export async function insertIntoAgentComposer(
+  target: { workspaceId: string; agentId: string },
+  text: string,
+): Promise<void> {
+  if (Platform.OS !== "web" || !isWebDom()) throw new Error("只能在桌面端把内容写进输入框");
+  let input: DomTextArea | null = composerForAgent(target.agentId);
+  if (!input) {
+    if (!openAgentInTab(target)) throw new Error("找不到这个会话的输入框，可能它已被关闭");
+    input = await waitForComposer(target.agentId);
+  }
+  if (!input) throw new Error("找不到这个会话的输入框，可能它已被关闭");
+  const block = paragraphAfter(input.value, text.trim());
+  if (!insertIntoComposer(input, input.value.length, block)) {
+    throw new Error("没能把内容写进输入框");
+  }
+  if (!isVisible(input)) openAgentInTab(target);
+  input.focus({ preventScroll: true });
+}
+
+function waitForComposer(agentId: string): Promise<DomTextArea | null> {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + COMPOSER_WAIT_MS;
+    const attempt = () => {
+      const found = composerForAgent(agentId);
+      if (found) return resolve(found);
+      if (Date.now() < deadline) web.window.requestAnimationFrame(attempt);
+      else resolve(null);
+    };
+    web.window.requestAnimationFrame(attempt);
+  });
 }

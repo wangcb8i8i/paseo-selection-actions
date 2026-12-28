@@ -1,6 +1,8 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { observeAgents } from "./client/agents";
 import { DispatchResultCard } from "./client/dispatch-card";
+import { createDispatchInboxPill } from "./client/dispatch-inbox";
+import { DispatchInboxStore } from "./client/dispatch-inbox-store";
 import { createWaitingPill } from "./client/pill";
 import { SelectionActionsSettingsScreen } from "./client/settings";
 import { AnnotationStore } from "./client/store";
@@ -17,12 +19,19 @@ const SETTINGS_SCREEN_ID = "selection-actions";
 export default function contribute(client: PluginClientContext) {
   const store = new AnnotationStore(client.rpc.bind(client));
   void store.load();
+  const inbox = new DispatchInboxStore(client);
+  void inbox.load();
   const agents = observeAgents(client);
   const removeWeb = installWebSelectionActions(client, store, agents);
   const removePill = client.addComposerPillItem({
     id: "selection-waiting",
     title: TITLE,
     Component: createWaitingPill(store),
+  });
+  const removeDispatchPill = client.addComposerPillItem({
+    id: "dispatch-inbox",
+    title: TITLE,
+    Component: createDispatchInboxPill(inbox),
   });
   const removeSettings = client.addSettingsScreen({
     id: SETTINGS_SCREEN_ID,
@@ -46,8 +55,10 @@ export default function contribute(client: PluginClientContext) {
     removeNotification();
     removeTimeline();
     removeSettings();
+    removeDispatchPill();
     removePill();
     removeWeb();
     agents.dispose();
+    inbox.dispose();
   };
 }
