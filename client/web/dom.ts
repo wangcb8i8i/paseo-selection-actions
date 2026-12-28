@@ -142,6 +142,11 @@ export interface DomButton extends DomElement {
   disabled: boolean;
 }
 
+export interface DomInput extends DomElement {
+  checked: boolean;
+  disabled: boolean;
+}
+
 export interface DomShadowRoot {
   innerHTML: string;
   querySelector(selector: string): DomElement | null;

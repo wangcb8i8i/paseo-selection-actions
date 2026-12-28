@@ -29,6 +29,7 @@ import {
   type DomElement,
   type DomEvent,
   type DomHighlight,
+  type DomInput,
   type DomKeyboardEvent,
   type DomListener,
   type DomMouseEvent,
@@ -68,7 +69,7 @@ export interface PopoverActions {
   sendAnnotation(passage: Passage, targetAgentId: string, comment: string): Promise<void>;
   quickReply(passage: Passage, targetAgentId: string, text: string): Promise<void>;
   /** Spawns a background child agent for this passage and instruction. */
-  dispatch(passage: Passage, targetAgentId: string, instruction: string): Promise<void>;
+  dispatch(passage: Passage, targetAgentId: string, instruction: string, resultCard: boolean): Promise<void>;
   generationOf(cardKey: string): GenerationState;
   /** The store keeps `cardKey` pending until the request settles. */
   generate(cardKey: string, passage: Passage, targetAgentId: string, instructionId: string | null, rawInstruction: string): Promise<string[]>;
@@ -161,6 +162,8 @@ const POPOVER_CSS = `
 .option-static { font-size: 12px; color: var(--colors-foreground-muted); }
 .list { display: flex; flex-direction: column; }
 .pills-replies { max-height: 180px; }
+.check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--colors-foreground-muted); cursor: pointer; user-select: none; }
+.check input { margin: 0; accent-color: var(--colors-accent); }
 .candidates { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
 .candidate { display: block; width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 6px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground); font: inherit; line-height: 20px; }
 .candidate:hover:not(:disabled) { background: var(--colors-surface2); }
@@ -212,6 +215,10 @@ const MARKUP = `
     <div class="section" data-section="dispatch">
       <div class="pills" data-role="preset-list"></div>
       <slot name="dispatch"></slot>
+      <label class="check">
+        <input type="checkbox" data-role="result-card" />
+        <span>完成后在父会话插入结果卡片</span>
+      </label>
     </div>
     <div class="comment" data-role="comment"></div>
     <div class="error" role="alert" data-role="error"></div>
@@ -221,7 +228,7 @@ const MARKUP = `
       <button class="action outline" data-action="submit">加入</button>
       <button class="action default" data-action="send-note" hidden>发送</button>
       <button class="action default" data-action="generate" hidden>生成</button>
-      <button class="action default" data-action="dispatch-go" hidden>Dispatch</button>
+      <button class="action default" data-action="dispatch-go" hidden>派发</button>
     </div>
   </div>
 </div>
@@ -246,6 +253,7 @@ export function installPopover(actions: PopoverActions): Popover {
   const removeButton = root.querySelector('[data-action="remove"]') as DomButton;
   const generateButton = root.querySelector('[data-action="generate"]') as DomButton;
   const dispatchGoButton = root.querySelector('[data-action="dispatch-go"]') as DomButton;
+  const resultCardBox = root.querySelector('[data-role="result-card"]') as DomInput;
   const copyButton = root.querySelector('[data-action="copy"]') as DomButton;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
 
@@ -391,7 +399,7 @@ export function installPopover(actions: PopoverActions): Popover {
   const syncGenerateState = () => {
     if (mode.kind !== "prompt") return;
     const state = actions.generationOf(cardKey);
-    generateButton.textContent = state.pending ? "生成中" : state.hasCandidates ? "重新生成" : "生成";
+    generateButton.textContent = state.pending ? "生成中…" : state.hasCandidates ? "重新生成" : "生成";
     syncGenerateDisabled();
   };
 
@@ -403,6 +411,7 @@ export function installPopover(actions: PopoverActions): Popover {
     for (const action of ["submit", "cancel", "remove", "close", "generate", "pick-target", "send-note", "dispatch-go"]) {
       button(action).disabled = value;
     }
+    resultCardBox.disabled = value;
     syncGenerateDisabled();
     syncDispatchDisabled();
   };
@@ -422,6 +431,7 @@ export function installPopover(actions: PopoverActions): Popover {
     noteField.value = "";
     promptField.value = "";
     dispatchField.value = "";
+    resultCardBox.checked = false;
     errorNode.textContent = "";
     panel.removeAttribute("data-mode");
     if (closing.kind === "annotation") actions.closed(closing.annotation);
@@ -554,6 +564,7 @@ export function installPopover(actions: PopoverActions): Popover {
     noteField.value = "";
     promptField.value = "";
     dispatchField.value = "";
+    resultCardBox.checked = false;
     noteField.placeholder = "写一句批注（可留空，只引用原文）…";
     promptField.placeholder = "写一句你的要求，例如：把这段改短一点…";
     dispatchField.placeholder = "写一句话，或点上面的预设…";
@@ -765,7 +776,7 @@ export function installPopover(actions: PopoverActions): Popover {
       dispatchField.focus({ preventScroll: true });
       return;
     }
-    void run(() => actions.dispatch(current.selected.passage, target, instruction));
+    void run(() => actions.dispatch(current.selected.passage, target, instruction, resultCardBox.checked));
   };
 
   const generate = () => {
@@ -896,9 +907,9 @@ export function installPopover(actions: PopoverActions): Popover {
   };
 
   const onPanelPointerDown: DomListener = (event) => {
-    if (event.target !== noteField && event.target !== promptField && event.target !== dispatchField) {
-      event.preventDefault();
-    }
+    if (event.target === noteField || event.target === promptField || event.target === dispatchField) return;
+    if (elementOf(event.target)?.closest(".check")) return;
+    event.preventDefault();
   };
   const onPanelClick: DomListener = (event) => {
     const pressed = elementOf(event.target)?.closest("button[data-action]") as DomButton | null;

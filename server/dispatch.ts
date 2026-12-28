@@ -39,6 +39,7 @@ interface Job {
   selection: DispatchSelection;
   prompt: string;
   runtime: DispatchRuntime;
+  resultCard: boolean;
 }
 
 const queues = new Map<string, Promise<void>>();
@@ -119,6 +120,7 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       selection: input.selection,
       prompt,
       runtime,
+      resultCard: input.resultCard,
     }),
   );
   return { jobId, childAgentId: childHandle.id, title: DISPATCH_CHILD_TITLE };
@@ -154,7 +156,7 @@ async function settle(job: Job): Promise<void> {
   } catch (error) {
     result = errorResult(job, error instanceof Error ? error.message : String(error));
   }
-  await deliver(job.parentAgentId, result, job.runtime);
+  await deliver(job.parentAgentId, result, job.runtime, job.resultCard);
 }
 
 function baseOf(job: Job) {
@@ -190,17 +192,24 @@ function errorResult(job: Job, message: string): DispatchResult {
   return { ...baseOf(job), status: "error", result: message || "Dispatch 失败" };
 }
 
-async function deliver(parentAgentId: string, result: DispatchResult, runtime: DispatchRuntime): Promise<void> {
-  try {
-    await runtime.paseo.agents.ref(parentAgentId).timeline.append({
-      type: "plugin",
-      id: result.jobId,
-      kind: DISPATCH_TIMELINE_KIND,
-      version: DISPATCH_TIMELINE_VERSION,
-      data: result,
-    });
-  } catch (error) {
-    console.error("[selection-actions] could not append dispatch result", error);
+async function deliver(
+  parentAgentId: string,
+  result: DispatchResult,
+  runtime: DispatchRuntime,
+  insertCard: boolean,
+): Promise<void> {
+  if (insertCard) {
+    try {
+      await runtime.paseo.agents.ref(parentAgentId).timeline.append({
+        type: "plugin",
+        id: result.jobId,
+        kind: DISPATCH_TIMELINE_KIND,
+        version: DISPATCH_TIMELINE_VERSION,
+        data: result,
+      });
+    } catch (error) {
+      console.error("[selection-actions] could not append dispatch result", error);
+    }
   }
   try {
     await runtime.notifications.send({

@@ -117,10 +117,11 @@ export function installWebSelectionActions(
         formatQuickReply(text, { quote: passage.quote, code: passage.code, anchor: passage.anchor }),
       );
     },
-    async dispatch(passage: Passage, targetAgentId: string, instruction: string) {
+    async dispatch(passage: Passage, targetAgentId: string, instruction: string, resultCard: boolean) {
       await client.rpc(dispatchRpc, {
         parentAgentId: targetAgentId,
         instruction,
+        resultCard,
         selection: {
           quote: passage.quote,
           code: passage.code,
