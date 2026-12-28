@@ -78,10 +78,10 @@ function createDispatchInboxPanel(store: DispatchInboxStore): ComponentType<Plug
     };
 
     const insert = (job: DispatchJob, hand: boolean) => {
-      const summary = dispatchSummary(job.result);
+      const result = job.result.trim();
       const text = hand
-        ? `请根据这条结果接着处理：${summary}`
-        : `> 引用（Dispatch「${job.instruction}」的结果）：${summary}`;
+        ? `请根据这条 Dispatch「${job.instruction}」的结果接着处理：\n\n${result}`
+        : `引用（Dispatch「${job.instruction}」的结果）：\n\n${result}`;
       void insertIntoAgentComposer({ workspaceId, agentId }, text).then(
         () => {
           toast.show(hand ? "已预填「接着做」的引用与指令（未发送）" : "已插入父会话输入框（未发送）", {

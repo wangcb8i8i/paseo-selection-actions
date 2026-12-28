@@ -61,7 +61,7 @@ export function DispatchResultCard({ item, theme, agentId }: PluginTimelineItemP
         const workspaceId = await parentWorkspaceId();
         await insertIntoAgentComposer(
           { workspaceId, agentId },
-          `> 引用（Dispatch「${data.instruction}」的结果）：${summary}`,
+          `引用（Dispatch「${data.instruction}」的结果）：\n\n${data.result.trim()}`,
         );
         toast.show("已插入父会话输入框（未发送）", { variant: "success" });
       } catch (error) {
