@@ -39,6 +39,30 @@ const HTML_ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
 
 /** Reads the receiving chat's recent messages, normalized to a bounded text envelope. */
 export async function readRecentConversation(paseo: Paseo, agentId: string, limits: ContextLimits): Promise<string> {
+  return (await readRecentConversationWithWatermark(paseo, agentId, limits)).text;
+}
+
+export interface TimelineWatermark {
+  epoch: string;
+  seq: number;
+}
+
+export interface RecentConversation {
+  text: string;
+  watermark: TimelineWatermark | null;
+}
+
+export interface RecentConversationDelta extends RecentConversation {
+  /** True when the watermark could not be honoured and a full recent window was read instead. */
+  reset: boolean;
+}
+
+/** Reads the receiving chat's recent messages and the timeline position up to which they were seen. */
+export async function readRecentConversationWithWatermark(
+  paseo: Paseo,
+  agentId: string,
+  limits: ContextLimits,
+): Promise<RecentConversation> {
   try {
     const timeline = paseo.agents.ref(agentId).timeline;
     const first = await timeline.refetch({ direction: "tail", limit: PAGE_LIMIT, projection: "projected" });
@@ -61,10 +85,55 @@ export async function readRecentConversation(paseo: Paseo, agentId: string, limi
         break;
       }
     }
-    return composeRecentConversation(toMessages(chunks.flat()), oldest.hasOlder, limits);
+    const text = composeRecentConversation(toMessages(chunks.flat()), oldest.hasOlder, limits);
+    return { text, watermark: watermarkOf(first) };
   } catch {
-    return "";
+    return { text: "", watermark: null };
   }
+}
+
+/** Reads only the messages added after `watermark`; resets to the recent window when the cursor is stale. */
+export async function readConversationAfter(
+  paseo: Paseo,
+  agentId: string,
+  watermark: TimelineWatermark,
+  limits: ContextLimits,
+): Promise<RecentConversationDelta> {
+  try {
+    const timeline = paseo.agents.ref(agentId).timeline;
+    const first = await timeline.refetch({
+      direction: "after",
+      cursor: { epoch: watermark.epoch, seq: watermark.seq },
+      limit: PAGE_LIMIT,
+      projection: "projected",
+    });
+    if (first.reset || first.staleCursor || first.epoch !== watermark.epoch) {
+      const fresh = await readRecentConversationWithWatermark(paseo, agentId, limits);
+      return { ...fresh, reset: true };
+    }
+    const chunks: Array<typeof first.entries> = [first.entries];
+    let newest = first;
+    let pages = 1;
+    while (pages < MAX_PAGES && newest.hasNewer && newest.endCursor) {
+      const more = await timeline.refetch({
+        direction: "after",
+        cursor: newest.endCursor,
+        limit: PAGE_LIMIT,
+        projection: "projected",
+      });
+      chunks.push(more.entries);
+      newest = more;
+      pages += 1;
+    }
+    const text = composeRecentConversation(toMessages(chunks.flat()), false, limits);
+    return { text, watermark: watermarkOf(newest) ?? watermark, reset: false };
+  } catch {
+    return { text: "", watermark, reset: false };
+  }
+}
+
+function watermarkOf(page: { epoch: string; window: { maxSeq: number } }): TimelineWatermark | null {
+  return Number.isFinite(page.window.maxSeq) ? { epoch: page.epoch, seq: page.window.maxSeq } : null;
 }
 
 function countMessages(chunks: ReadonlyArray<ReadonlyArray<{ item: { type: string } }>>): number {

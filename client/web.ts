@@ -3,6 +3,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
 import { generatePromptRpc } from "../shared/prompt";
+import { dispatchRpc } from "../shared/dispatch";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
 import { sendQueued } from "./actions";
 import type { AgentDirectory } from "./agents";
@@ -115,6 +116,18 @@ export function installWebSelectionActions(
         targetAgentId,
         formatQuickReply(text, { quote: passage.quote, code: passage.code, anchor: passage.anchor }),
       );
+    },
+    async dispatch(passage: Passage, targetAgentId: string, instruction: string) {
+      await client.rpc(dispatchRpc, {
+        parentAgentId: targetAgentId,
+        instruction,
+        selection: {
+          quote: passage.quote,
+          code: passage.code,
+          anchor: passage.anchor,
+          label: anchorLabel(passage.anchor),
+        },
+      });
     },
     generationOf: (cardKey) => store.generationOf(cardKey),
     generate: (cardKey, passage, targetAgentId, instructionId, rawInstruction) =>

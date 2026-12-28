@@ -14,6 +14,7 @@ import { DEFAULT_SKELETONS, PROMPT_LIMITS } from "../shared/prompt";
 import {
   CONTEXT_LIMIT_BOUNDS,
   selectionSettings,
+  type DispatchPreset,
   type InstructionTemplate,
   type QuickReply,
   type SettingsValues,
@@ -84,12 +85,13 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
   const charsLimit = parseLimit(texts.chars, CONTEXT_LIMIT_BOUNDS.chars);
 
   const repliesInvalid = values.replies.some((reply) => reply.text.trim().length === 0);
+  const dispatchInvalid = values.dispatchPresets.some((preset) => preset.text.trim().length === 0);
   const instructionsInvalid = values.instructions.some(
     (instruction) => instruction.name.trim().length === 0 || instruction.body.trim().length === 0,
   );
   const skeletonsInvalid = values.skeletons.system.trim().length === 0 || values.skeletons.user.trim().length === 0;
   const contextInvalid = turnsLimit === null || charsLimit === null;
-  const invalid = repliesInvalid || instructionsInvalid || skeletonsInvalid || contextInvalid;
+  const invalid = repliesInvalid || dispatchInvalid || instructionsInvalid || skeletonsInvalid || contextInvalid;
 
   const save = async () => {
     if (!dirty || invalid || settings.saving) return;
@@ -98,6 +100,11 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
         id: reply.id,
         label: reply.label.trim(),
         text: reply.text.trim(),
+      })),
+      dispatchPresets: values.dispatchPresets.map((preset) => ({
+        id: preset.id,
+        label: preset.label.trim(),
+        text: preset.text.trim(),
       })),
       instructions: values.instructions.map((instruction) => ({
         id: instruction.id,
@@ -147,6 +154,24 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     if (!item) return;
     next.splice(target, 0, item);
     update({ ...values, replies: next });
+  };
+
+  const editDispatchPreset = (id: string, patch: Partial<Pick<DispatchPreset, "label" | "text">>) =>
+    update({
+      ...values,
+      dispatchPresets: values.dispatchPresets.map((preset) =>
+        preset.id === id ? { ...preset, ...patch } : preset,
+      ),
+    });
+
+  const moveDispatchPreset = (index: number, delta: number) => {
+    const target = index + delta;
+    if (target < 0 || target >= values.dispatchPresets.length) return;
+    const next = [...values.dispatchPresets];
+    const [item] = next.splice(index, 1);
+    if (!item) return;
+    next.splice(target, 0, item);
+    update({ ...values, dispatchPresets: next });
   };
 
   const editInstruction = (id: string, patch: Partial<Pick<InstructionTemplate, "name" | "body">>) =>
@@ -240,6 +265,81 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
             disabled={settings.saving}
             onPress={() =>
               update({ ...values, replies: [...values.replies, { id: newId("reply"), label: "", text: "" }] })
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Dispatch"
+        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「Dispatch」派出子 agent。"
+      >
+        <SettingsCard>
+          {values.dispatchPresets.length === 0 ? (
+            <SettingsRow label="还没有 Dispatch 预设" hint="点下面的「新增」添加一条，或直接在卡片里写一句话" />
+          ) : (
+            values.dispatchPresets.map((preset, index) => (
+              <View key={preset.id} style={rowStyle(theme, index)}>
+                <TextInput
+                  value={preset.label}
+                  onChangeText={(label) => editDispatchPreset(preset.id, { label })}
+                  placeholder="胶囊文字（留空则显示指令）"
+                  placeholderTextColor={theme.colors.foregroundMuted}
+                  accessibilityLabel="胶囊文字"
+                  style={inputStyle(theme)}
+                />
+                <TextInput
+                  value={preset.text}
+                  onChangeText={(text) => editDispatchPreset(preset.id, { text })}
+                  placeholder="指令文本"
+                  placeholderTextColor={theme.colors.foregroundMuted}
+                  accessibilityLabel="指令文本"
+                  multiline
+                  style={[inputStyle(theme), { minHeight: 64, textAlignVertical: "top" as const }]}
+                />
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <RowButton
+                    theme={theme}
+                    label="上移"
+                    accessibilityLabel={`把第 ${index + 1} 条上移`}
+                    disabled={index === 0}
+                    onPress={() => moveDispatchPreset(index, -1)}
+                  />
+                  <RowButton
+                    theme={theme}
+                    label="下移"
+                    accessibilityLabel={`把第 ${index + 1} 条下移`}
+                    disabled={index === values.dispatchPresets.length - 1}
+                    onPress={() => moveDispatchPreset(index, 1)}
+                  />
+                  <RowButton
+                    theme={theme}
+                    label="删除"
+                    accessibilityLabel={`删除第 ${index + 1} 条`}
+                    danger
+                    onPress={() =>
+                      update({
+                        ...values,
+                        dispatchPresets: values.dispatchPresets.filter((item) => item.id !== preset.id),
+                      })
+                    }
+                  />
+                </View>
+              </View>
+            ))
+          )}
+          {dispatchInvalid ? (
+            <SettingsRow label="有指令为空的预设" error="每条 Dispatch 预设都需要填写「指令文本」" />
+          ) : null}
+          <SettingsAction
+            label="新增一条"
+            actionLabel="新增"
+            disabled={settings.saving}
+            onPress={() =>
+              update({
+                ...values,
+                dispatchPresets: [...values.dispatchPresets, { id: newId("dispatch"), label: "", text: "" }],
+              })
             }
           />
         </SettingsCard>
@@ -449,7 +549,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           {saveAction}
           <SettingsAction
             label="恢复默认"
-            hint="恢复成内置的三条快捷回复、一套默认指令和空的端点"
+            hint="恢复成内置的快捷回复、Dispatch 预设、一套默认指令和空的端点"
             actionLabel="恢复默认"
             disabled={settings.saving}
             onPress={() => void restore()}

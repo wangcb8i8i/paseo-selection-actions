@@ -1,9 +1,15 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { observeAgents } from "./client/agents";
+import { DispatchResultCard } from "./client/dispatch-card";
 import { createWaitingPill } from "./client/pill";
 import { SelectionActionsSettingsScreen } from "./client/settings";
 import { AnnotationStore } from "./client/store";
 import { installWebSelectionActions } from "./client/web";
+import {
+  DISPATCH_TIMELINE_KIND,
+  DISPATCH_TIMELINE_VERSION,
+  dispatchResultSchema,
+} from "./shared/dispatch";
 
 const TITLE = "选区动作";
 const SETTINGS_SCREEN_ID = "selection-actions";
@@ -24,7 +30,21 @@ export default function contribute(client: PluginClientContext) {
     icon: "Zap",
     Component: SelectionActionsSettingsScreen,
   });
+  const removeTimeline = client.addTimelineRenderer({
+    kind: DISPATCH_TIMELINE_KIND,
+    version: DISPATCH_TIMELINE_VERSION,
+    schema: dispatchResultSchema,
+    Component: DispatchResultCard,
+  });
+  const removeNotification = client.onNotificationOpen(({ event, navigation }) => {
+    const childAgentId = event.data?.childAgentId;
+    if (typeof childAgentId === "string" && childAgentId.length > 0) {
+      navigation.openAgent({ agentId: childAgentId });
+    }
+  });
   return () => {
+    removeNotification();
+    removeTimeline();
     removeSettings();
     removePill();
     removeWeb();

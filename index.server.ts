@@ -1,13 +1,17 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { pickInstruction, selectionSettings } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
+import { dispatchRpc } from "./shared/dispatch";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
 import { AnnotationStore } from "./server/store";
+import { DispatchLinkStore } from "./server/dispatch-store";
+import { startDispatch } from "./server/dispatch";
 import { readRecentConversation } from "./server/context";
 import { requestPrompts } from "./server/llm";
 
 export default function contribute(server: PluginServerContext) {
   const store = new AnnotationStore();
+  const links = new DispatchLinkStore();
   const settings = server.registerSettings(selectionSettings);
 
   server.handle(listAnnotations, async () => ({ annotations: await store.all() }));
@@ -33,6 +37,16 @@ export default function contribute(server: PluginServerContext) {
       recent,
     });
     return { prompts };
+  });
+  server.handle(dispatchRpc, async (input, context: PluginHandlerContext) => {
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
+    return startDispatch(input, {
+      paseo: context.paseo,
+      notifications: server.notifications,
+      limits: state.values.context,
+      links,
+    });
   });
 
   return () => {};

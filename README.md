@@ -1,6 +1,6 @@
 # 选区动作 (selection-actions)
 
-A Paseo plugin. Select text in a chat transcript or an open file tab and act on it where it is: leave an annotation that rides along with your next message, send a saved quick reply with the passage quoted, or have a configured LLM turn your rough instruction into a ready-to-send prompt.
+A Paseo plugin. Select text in a chat transcript or an open file tab and act on it where it is: leave an annotation that rides along with your next message, send a saved quick reply with the passage quoted, have a configured LLM turn your rough instruction into a ready-to-send prompt, or hand the passage to a child agent.
 
 See [OVERVIEW.md](./OVERVIEW.md) for what it does, the settings it adds, and the data it sends.
 
