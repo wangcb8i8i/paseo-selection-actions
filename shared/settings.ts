@@ -54,10 +54,36 @@ export const contextLimitsSchema = z.object({
 export const DEFAULT_INSTRUCTION = "将用户的原始指令翻成以领域专家口吻说出的等价指令";
 
 export const DEFAULT_DISPATCH_PRESETS = [
-  { id: "cause", label: "查根因", text: "查一下这段报错或异常的原因，定位到具体代码位置并给出修复建议" },
-  { id: "tests", label: "找测试", text: "找出这段代码相关的测试，说明还缺哪些用例" },
-  { id: "review", label: "审这段代码", text: "审一下这段代码，指出风险和可以改进的地方" },
-  { id: "usages", label: "搜用法", text: "在仓库里搜一下这段代码被谁使用，列出调用点" },
+  {
+    id: "explain",
+    label: "读这段",
+    text: "讲清楚这段内容在做什么：若是代码，说明入口、关键逻辑和它依赖的东西；用白话要点，不要大段复述原文",
+  },
+  {
+    id: "cause",
+    label: "查根因",
+    text: "查清这段报错、异常或不对劲的行为是怎么来的：定位到具体文件和行号，说明原因，给出修复方向；只看不改代码",
+  },
+  {
+    id: "verify",
+    label: "核实它",
+    text: "去仓库里核实这段内容里的说法是否成立：逐条给成立/不成立的证据（文件:行号），查不到或不确定就直说，不要猜",
+  },
+  {
+    id: "review",
+    label: "审一遍",
+    text: "审这段内容有没有问题或风险（正确性、边界情况、安全、可维护性）：按严重度从高到低列点，每条给出依据和改法；只看不改代码",
+  },
+  {
+    id: "impact",
+    label: "影响面",
+    text: "只查和这段直接相关的：它被谁调用或依赖、对应的测试在哪、改动会波及什么、还缺哪些用例；每条带 文件:行号",
+  },
+  {
+    id: "plan",
+    label: "拆步骤",
+    text: "把这段内容变成一份能照着做的改动计划：要动哪些文件、分几步、每步怎么验证；先不写代码",
+  },
 ];
 
 export const settingsSchema = z.object({
