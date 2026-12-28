@@ -43,6 +43,7 @@ interface Job {
 }
 
 const queues = new Map<string, Promise<void>>();
+const PERMISSION_POLL_MS = 1000;
 
 export async function startDispatch(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
   const { paseo } = runtime;
@@ -151,12 +152,88 @@ function enqueue(childAgentId: string, work: () => Promise<void>): void {
 async function settle(job: Job): Promise<void> {
   let result: DispatchResult;
   try {
-    const outcome = await job.child.run(job.prompt, { timeoutMs: DISPATCH_TIMEOUT_MS });
-    result = buildResult(job, outcome);
+    result = await runJob(job);
   } catch (error) {
     result = errorResult(job, error instanceof Error ? error.message : String(error));
   }
   await deliver(job.parentAgentId, result, job.runtime, job.resultCard);
+}
+
+async function runJob(job: Job): Promise<DispatchResult> {
+  let remaining = DISPATCH_TIMEOUT_MS;
+  let startedAt = Date.now();
+  let outcome = await job.child.run(job.prompt, { timeoutMs: remaining });
+  const announced = new Set<string>();
+
+  // The SDK run/waitForFinish calls settle when a turn needs attention, so a
+  // permission pause is not the end of the job; keep waiting for the approval
+  // and resume watching the same turn.
+  while (outcome.status === "permission") {
+    remaining -= Date.now() - startedAt;
+    const waiting = await announcePermission(job, outcome, announced);
+    if (!(await permissionCleared(job.child, waiting))) {
+      return errorResult(job, "子 agent 在等待授权时被归档或关闭");
+    }
+    if (remaining <= 0) return timeoutResult(job);
+    startedAt = Date.now();
+    outcome = await job.child.waitForFinish(remaining);
+  }
+  return buildResult(job, outcome);
+}
+
+async function announcePermission(
+  job: Job,
+  outcome: RunOutcome,
+  announced: Set<string>,
+): Promise<string[]> {
+  const pending = outcome.final?.pendingPermissions ?? job.child.current()?.pendingPermissions ?? [];
+  const ids = pending.map((request) => request.id);
+  let first = pending.find((request) => !announced.has(request.id));
+  if (first) {
+    for (const request of pending) announced.add(request.id);
+  } else if (pending.length === 0 && !announced.has("pending")) {
+    announced.add("pending");
+    first = undefined;
+  } else {
+    return ids;
+  }
+  const detail = first?.title?.trim() ? `需要批准：${first.title.trim()}。` : "";
+  try {
+    await job.runtime.notifications.send({
+      title: `Dispatch 等待授权：${excerpt(job.instruction, 20)}`,
+      body: `${detail}批准后会自动接着跑，完成后送回结果。`,
+      key: `dispatch:${job.jobId}:permission:${first?.id ?? "pending"}`,
+      data: { childAgentId: job.child.id },
+    });
+  } catch (error) {
+    console.error("[selection-actions] could not notify dispatch permission", error);
+  }
+  return ids;
+}
+
+async function permissionCleared(child: AgentHandle, requestIds: string[]): Promise<boolean> {
+  if (requestIds.length === 0) {
+    await sleep(PERMISSION_POLL_MS);
+    return true;
+  }
+  let failures = 0;
+  for (;;) {
+    const fetched = await child.refresh().catch(() => null);
+    if (!fetched) {
+      failures += 1;
+      if (failures >= 5) return false;
+    } else {
+      failures = 0;
+      if (fetched.agent.archivedAt) return false;
+      const pending = new Set(fetched.agent.pendingPermissions.map((request) => request.id));
+      if (requestIds.every((id) => !pending.has(id))) return true;
+    }
+    await sleep(PERMISSION_POLL_MS);
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function baseOf(job: Job) {
@@ -182,10 +259,15 @@ function buildResult(job: Job, outcome: RunOutcome): DispatchResult {
       result: outcome.error?.trim() || outcome.lastMessage?.trim() || "子 agent 报错结束",
     };
   }
-  if (outcome.status === "timeout") {
-    return { ...base, status: "timeout", result: "子 agent 超过 10 分钟仍未完成，点开它可以查看当前进度" };
-  }
-  return { ...base, status: "permission", result: "子 agent 卡在权限确认上，需要你点开后批准才能继续" };
+  return timeoutResult(job);
+}
+
+function timeoutResult(job: Job): DispatchResult {
+  return {
+    ...baseOf(job),
+    status: "timeout",
+    result: "子 agent 超过 10 分钟仍未完成，点开它可以查看当前进度",
+  };
 }
 
 function errorResult(job: Job, message: string): DispatchResult {
