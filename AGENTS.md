@@ -1,5 +1,6 @@
 # 项目规约
 
+- 提交与推送的权限分开：agent 可以自行 `git commit`；但 `git push`（包括推送 `v<version>` tag）必须等用户的明确命令，未获命令前不推送、不打 tag，也不提前升版本。收到推送命令后，再按下面的规则递增版本并提交（可单独补一个版本提交，与本批改动一起推送）。
 - 每次推送前必须递增 `package.json` 的 `version`（`npm version patch|minor --no-git-tag-version` 会同步锁文件），版本改动与代码同批提交、一起推送。
 - 版本号递增规范（当前处于 0.x，破坏性变更也只升 minor，不升 major）：
   - `minor`：新增功能，或用户可感知的行为变更/移除。
