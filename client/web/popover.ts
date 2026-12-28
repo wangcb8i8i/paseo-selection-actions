@@ -74,10 +74,6 @@ export interface PopoverActions {
   releaseGeneration(cardKey: string): void;
   onStoreChange(listener: () => void): () => void;
   fillComposer(passage: Passage, targetAgentId: string, text: string): Promise<void>;
-  /** The parent conversation id when the chat is a Dispatch child, else null. */
-  dispatchParentOf(agentId: string): string | null;
-  /** Hands a passage from a Dispatch child conversation back to its parent's composer. */
-  sendBack(passage: Passage, parentAgentId: string): Promise<void>;
   readSettings(): Promise<SettingsValues>;
   /** Records which instruction template was last picked, so the settings page can show its body. */
   rememberInstruction(id: string): Promise<void>;
@@ -193,8 +189,6 @@ const MARKUP = `
       <button class="item" data-action="prompt">Draft</button>
       <span class="divider" aria-hidden="true"></span>
       <button class="item" data-action="dispatch">Dispatch</button>
-      <span class="divider" data-role="send-back-divider" aria-hidden="true" hidden></span>
-      <button class="item" data-action="send-back" hidden>送回父会话</button>
       <span class="divider" aria-hidden="true"></span>
       <button class="icon-button" data-action="copy" title="复制" aria-label="复制选区">${icon("copy")}</button>
     </div>
@@ -256,8 +250,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const dispatchGoButton = root.querySelector('[data-action="dispatch-go"]') as DomButton;
   const resultCardBox = root.querySelector('[data-role="result-card"]') as DomInput;
   const copyButton = root.querySelector('[data-action="copy"]') as DomButton;
-  const sendBackButton = root.querySelector('[data-action="send-back"]') as DomButton;
-  const sendBackDivider = root.querySelector('[data-role="send-back-divider"]') as DomElement;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
 
   const setFieldStyle = (field: DomTextArea, entries: ReadonlyArray<readonly [string, string]>) => {
@@ -331,7 +323,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   let cardAnchor: { rect: () => DomRect | null; align: "center" | "end" } | null = null;
   let targets: TargetInfo[] = [];
   let targetAgentId: string | null = null;
-  let sendBackParent: string | null = null;
   let repliesById = new Map<string, string>();
   let presetsById = new Map<string, string>();
   let instructionId: string | null = null;
@@ -447,7 +438,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     noteField.readOnly = value;
     promptField.readOnly = value;
     dispatchField.readOnly = value;
-    for (const action of ["submit", "cancel", "remove", "close", "generate", "pick-target", "send-note", "dispatch-go", "send-back"]) {
+    for (const action of ["submit", "cancel", "remove", "close", "generate", "pick-target", "send-note", "dispatch-go"]) {
       button(action).disabled = value;
     }
     resultCardBox.disabled = value;
@@ -488,10 +479,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     quickHoverRect = null;
     mode = { kind: "toolbar", selected };
     copyButton.innerHTML = icon("copy");
-    const { passage } = selected;
-    sendBackParent = passage.source === "chat" && passage.agentId ? actions.dispatchParentOf(passage.agentId) : null;
-    sendBackButton.hidden = sendBackParent === null;
-    sendBackDivider.hidden = sendBackParent === null;
     selectMode("toolbar", selected.anchor);
     place(selected.first, "above", "center");
   };
@@ -927,12 +914,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       dispatchField.focus({ preventScroll: true });
     },
     "dispatch-go": dispatchNow,
-    "send-back": () => {
-      const selected = toolbarSelected();
-      if (!selected || !sendBackParent) return;
-      const parentAgentId = sendBackParent;
-      void run(() => actions.sendBack(selected.passage, parentAgentId));
-    },
     copy,
     cancel: hide,
     close: hide,

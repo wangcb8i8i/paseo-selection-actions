@@ -1,13 +1,10 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { DISPATCH_CHILD_METADATA_KEY } from "../shared/dispatch";
 import { logError } from "./log";
 
 export interface AgentInfo {
   id: string;
   workspaceId: string;
   name: string;
-  /** The conversation this Dispatch child was dispatched from, when it is one. */
-  dispatchParent: string | null;
 }
 
 export interface AgentObserver {
@@ -45,32 +42,13 @@ export function observeAgents(client: PluginClientContext, observer?: AgentObser
     for (const listener of [...listeners]) listener();
   };
 
-  const upsert = (agent: {
-    id: string;
-    workspaceId?: string | null;
-    title?: unknown;
-    name?: unknown;
-    metadata?: Record<string, unknown> | null;
-  }) => {
+  const upsert = (agent: { id: string; workspaceId?: string | null; title?: unknown; name?: unknown }) => {
     if (!agent.workspaceId) return;
-    const rawParent = agent.metadata?.[DISPATCH_CHILD_METADATA_KEY];
-    const dispatchParent = typeof rawParent === "string" && rawParent.length > 0 ? rawParent : null;
-    const next: AgentInfo = {
-      id: agent.id,
-      workspaceId: agent.workspaceId,
-      name: nameOf(agent),
-      dispatchParent,
-    };
+    const next: AgentInfo = { id: agent.id, workspaceId: agent.workspaceId, name: nameOf(agent) };
     const before = known.get(agent.id);
     known.set(agent.id, next);
     observer?.upsert({ id: next.id, workspaceId: next.workspaceId });
-    if (
-      !before ||
-      before.workspaceId !== next.workspaceId ||
-      before.name !== next.name ||
-      before.dispatchParent !== next.dispatchParent
-    )
-      notify();
+    if (!before || before.workspaceId !== next.workspaceId || before.name !== next.name) notify();
   };
   const remove = (agentId: string) => {
     if (!known.delete(agentId)) return;

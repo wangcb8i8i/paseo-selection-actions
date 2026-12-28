@@ -305,7 +305,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="Dispatch"
-        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。默认只在完成时发通知；勾选卡片里的「完成后在父会话插入结果卡片」才会把摘要卡写进父会话时间线。每次派发的结果都会进这个会话的 Dispatch 收件箱（输入框上方的 pill）；在 Dispatch 子会话里选中一段，工具栏会多一个「送回父会话」，把引用写进父会话输入框。"
+        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。默认只在完成时发通知；勾选卡片里的「完成后在父会话插入结果卡片」才会把摘要卡写进父会话时间线。每次派发的结果都会进这个会话的 Dispatch 收件箱（输入框上方的 pill）。"
       >
         <SettingsCard>
           {values.dispatchPresets.length === 0 ? (

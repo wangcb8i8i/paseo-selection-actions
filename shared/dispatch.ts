@@ -7,7 +7,6 @@ export const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
 export const DISPATCH_TIMELINE_KIND = "selection-actions-dispatch-result";
 export const DISPATCH_TIMELINE_VERSION = 1;
 export const DISPATCH_CHILD_TITLE = "Dispatch";
-export const DISPATCH_CHILD_METADATA_KEY = "selection-actions.dispatchParent";
 
 export const dispatchStatusSchema = z.enum(["done", "error", "timeout", "permission"]);
 export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;

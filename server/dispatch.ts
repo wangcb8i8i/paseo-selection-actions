@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHandlerContext, PluginNotifications } from "@getpaseo/plugin/server";
 import {
-  DISPATCH_CHILD_METADATA_KEY,
   DISPATCH_CHILD_TITLE,
   DISPATCH_TIMELINE_KIND,
   DISPATCH_TIMELINE_VERSION,
@@ -65,16 +64,6 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
     child = await liveChild(paseo, previous.childAgentId);
     reused = child !== null;
   }
-  if (reused && child) {
-    const known = child.current()?.metadata?.[DISPATCH_CHILD_METADATA_KEY];
-    if (known !== input.parentAgentId) {
-      try {
-        await child.setMetadata({ [DISPATCH_CHILD_METADATA_KEY]: input.parentAgentId });
-      } catch (error) {
-        console.error("[selection-actions] could not mark dispatch child", error);
-      }
-    }
-  }
 
   let recent = "";
   let watermark: TimelineWatermark | null = null;
@@ -98,7 +87,6 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       },
       cwd,
       title: DISPATCH_CHILD_TITLE,
-      metadata: { [DISPATCH_CHILD_METADATA_KEY]: input.parentAgentId },
     });
     reused = false;
   }

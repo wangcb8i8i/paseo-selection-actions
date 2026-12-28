@@ -2,7 +2,7 @@ import { settingsRpc } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
-import { formatQuoteLine, generatePromptRpc } from "../shared/prompt";
+import { generatePromptRpc } from "../shared/prompt";
 import { dispatchRpc } from "../shared/dispatch";
 import { selectionFieldsOf } from "../shared/selection";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
@@ -137,15 +137,6 @@ export function installWebSelectionActions(
       }
       if (!isVisible(input)) revealAgentTab(targetAgentId);
       input.focus({ preventScroll: true });
-    },
-    dispatchParentOf: (agentId) => agents.info(agentId)?.dispatchParent ?? null,
-    async sendBack(passage: Passage, parentAgentId: string) {
-      const workspaceId =
-        agents.info(parentAgentId)?.workspaceId ??
-        (passage.agentId ? agents.info(passage.agentId)?.workspaceId : null);
-      if (!workspaceId) throw new Error("找不到父会话所在的工作区");
-      const text = formatQuoteLine(passage.quote.trim(), "来自 Dispatch 子会话");
-      await insertIntoAgentComposer({ workspaceId, agentId: parentAgentId }, text);
     },
     async readSettings(): Promise<SettingsValues> {
       const result = await client.rpc(settingsRpc(selectionSettings.id).read, {});
