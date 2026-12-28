@@ -11,8 +11,9 @@
 
 import { copyText } from "@getpaseo/plugin/client/ui";
 import type { Annotation } from "../../shared/annotations";
+import { selectionKey, type SelectionFields } from "../../shared/selection";
 import { replyLabel, type SettingsValues } from "../../shared/settings";
-import type { GenerationState } from "../store";
+import type { CardDraft, CardDraftStore, GenerationState } from "../store";
 import { logError } from "../log";
 import {
   CHAT_SCROLL,
@@ -41,15 +42,12 @@ import {
 import { DRAFT_HIGHLIGHT, SURFACE_CSS, applyThemeTokens, clamp, createLayer, icon } from "./theme";
 
 /** A selected passage, in a chat transcript or a file pane, ready to be acted on. */
-export interface Passage extends PassageSource {
+export interface Passage extends SelectionFields {
   source: "chat" | "file";
   /** The chat the selection sits in; null for a file selection. */
   agentId: string | null;
   /** The workspace the file pane shows; null for a chat selection. */
   workspaceId: string | null;
-  /** The selection's rendered text; finds the passage again later. */
-  anchorText: string;
-  anchor: Annotation["anchor"];
   /** The transcript or file pane the selection came from. */
   container: DomElement;
 }
@@ -234,7 +232,7 @@ const MARKUP = `
 </div>
 `;
 
-export function installPopover(actions: PopoverActions): Popover {
+export function installPopover(actions: PopoverActions, drafts: CardDraftStore): Popover {
   const { host, root } = createLayer("popover", 2147483000);
   root.innerHTML = MARKUP;
   const panel = root.querySelector(".panel")!;
@@ -302,8 +300,16 @@ export function installPopover(actions: PopoverActions): Popover {
   const noteField = makeField("note");
   const promptField = makeField("prompt");
   const dispatchField = makeField("dispatch");
-  promptField.addEventListener("input", () => syncGenerateDisabled());
-  dispatchField.addEventListener("input", () => syncDispatchDisabled());
+  noteField.addEventListener("input", () => persistDraft());
+  promptField.addEventListener("input", () => {
+    syncGenerateDisabled();
+    persistDraft();
+  });
+  dispatchField.addEventListener("input", () => {
+    syncDispatchDisabled();
+    persistDraft();
+  });
+  resultCardBox.addEventListener("change", () => persistDraft());
   const visibleField = (): DomTextArea => {
     if (!noteField.hidden) return noteField;
     if (!promptField.hidden) return promptField;
@@ -324,6 +330,7 @@ export function installPopover(actions: PopoverActions): Popover {
   let presetsById = new Map<string, string>();
   let instructionId: string | null = null;
   let cardKey = "";
+  let draftKey = "";
   let cardSerial = 0;
   let hoverTimer = 0;
   let quickHover = false;
@@ -385,6 +392,31 @@ export function installPopover(actions: PopoverActions): Popover {
     if (key) actions.releaseGeneration(key);
   };
 
+  /** What an open card currently holds, stored under its selection's stable key. */
+  const persistDraft = () => {
+    if (!draftKey) return;
+    const patch: Partial<CardDraft> = {};
+    if (mode.kind === "annotate") patch.note = noteField.value;
+    else if (mode.kind === "prompt") patch.prompt = promptField.value;
+    else if (mode.kind === "dispatch") {
+      patch.dispatch = dispatchField.value;
+      patch.resultCard = resultCardBox.checked;
+    } else return;
+    drafts.update(draftKey, patch);
+  };
+
+  const renderCandidates = (prompts: readonly string[]) => {
+    candidatesNode.innerHTML = "";
+    for (const [index, text] of prompts.entries()) {
+      const entry = web.document.createElement("button") as DomButton;
+      entry.setAttribute("class", "candidate");
+      entry.setAttribute("data-action", "candidate");
+      entry.setAttribute("data-index", String(index));
+      entry.textContent = text;
+      candidatesNode.appendChild(entry);
+    }
+  };
+
   const syncGenerateDisabled = () => {
     if (mode.kind !== "prompt") return;
     const state = actions.generationOf(cardKey);
@@ -399,7 +431,8 @@ export function installPopover(actions: PopoverActions): Popover {
   const syncGenerateState = () => {
     if (mode.kind !== "prompt") return;
     const state = actions.generationOf(cardKey);
-    generateButton.textContent = state.pending ? "生成中…" : state.hasCandidates ? "重新生成" : "生成";
+    const hasCandidates = state.hasCandidates || candidatesNode.querySelectorAll(".candidate").length > 0;
+    generateButton.textContent = state.pending ? "生成中…" : hasCandidates ? "重新生成" : "生成";
     syncGenerateDisabled();
   };
 
@@ -550,6 +583,7 @@ export function installPopover(actions: PopoverActions): Popover {
     cardKey = `card-${cardSerial}`;
     mode = { kind, selected };
     const { passage } = selected;
+    draftKey = selectionKey(passage.agentId ?? passage.workspaceId ?? "", passage);
     selectMode(kind, selected.anchor);
     cardChat = passage.source === "chat" ? passage.container : null;
     draft?.clear();
@@ -565,6 +599,17 @@ export function installPopover(actions: PopoverActions): Popover {
     promptField.value = "";
     dispatchField.value = "";
     resultCardBox.checked = false;
+    const saved = drafts.get(draftKey);
+    if (kind === "annotate") {
+      noteField.value = saved.note;
+    } else if (kind === "prompt") {
+      promptField.value = saved.prompt;
+      if (saved.instructionId) instructionId = saved.instructionId;
+      renderCandidates(saved.candidates);
+    } else if (kind === "dispatch") {
+      dispatchField.value = saved.dispatch;
+      resultCardBox.checked = saved.resultCard;
+    }
     noteField.placeholder = "写一句批注（可留空，只引用原文）…";
     promptField.placeholder = "写一句你的要求，例如：把这段改短一点…";
     dispatchField.placeholder = "写一句话，或点上面的预设…";
@@ -726,7 +771,11 @@ export function installPopover(actions: PopoverActions): Popover {
         return;
       }
       const text = noteField.value.trim();
-      void run(() => actions.annotate(current.selected.passage, target, text));
+      const key = draftKey;
+      void run(async () => {
+        await actions.annotate(current.selected.passage, target, text);
+        drafts.delete(key);
+      });
     } else if (current.kind === "annotation") {
       if (current.annotation.status !== "pending") {
         hide();
@@ -746,7 +795,11 @@ export function installPopover(actions: PopoverActions): Popover {
       return;
     }
     const text = noteField.value.trim();
-    void run(() => actions.sendAnnotation(current.selected.passage, target, text));
+    const key = draftKey;
+    void run(async () => {
+      await actions.sendAnnotation(current.selected.passage, target, text);
+      drafts.delete(key);
+    });
   };
 
   const sendReply = (replyId: string) => {
@@ -776,7 +829,11 @@ export function installPopover(actions: PopoverActions): Popover {
       dispatchField.focus({ preventScroll: true });
       return;
     }
-    void run(() => actions.dispatch(current.selected.passage, target, instruction, resultCardBox.checked));
+    const key = draftKey;
+    void run(async () => {
+      await actions.dispatch(current.selected.passage, target, instruction, resultCardBox.checked);
+      drafts.delete(key);
+    });
   };
 
   const generate = () => {
@@ -797,18 +854,15 @@ export function installPopover(actions: PopoverActions): Popover {
     if (actions.generationOf(key).pending) return;
     errorNode.textContent = "";
     candidatesNode.innerHTML = "";
+    drafts.update(draftKey, { candidates: [] });
+    syncGenerateState();
     void (async () => {
       try {
         const prompts = await actions.generate(key, current.selected.passage, target, instructionId, rawInstruction);
         if (mode.kind !== "prompt" || cardKey !== key) return;
-        for (const [index, text] of prompts.entries()) {
-          const entry = web.document.createElement("button") as DomButton;
-          entry.setAttribute("class", "candidate");
-          entry.setAttribute("data-action", "candidate");
-          entry.setAttribute("data-index", String(index));
-          entry.textContent = text;
-          candidatesNode.appendChild(entry);
-        }
+        renderCandidates(prompts);
+        drafts.update(draftKey, { candidates: prompts, prompt: promptField.value });
+        syncGenerateState();
         placeCard();
       } catch (cause) {
         if (mode.kind === "prompt" && cardKey === key) showError(cause);
@@ -822,7 +876,11 @@ export function installPopover(actions: PopoverActions): Popover {
     const target = resolveTarget(current.selected);
     const text = buttonNode.textContent ?? "";
     if (!target || !text.trim()) return;
-    void run(() => actions.fillComposer(current.selected.passage, target, text));
+    const key = draftKey;
+    void run(async () => {
+      await actions.fillComposer(current.selected.passage, target, text);
+      drafts.delete(key);
+    });
   };
 
   const copy = () => {
@@ -864,6 +922,7 @@ export function installPopover(actions: PopoverActions): Popover {
       if (!text) return;
       dispatchField.value = text;
       syncDispatchDisabled();
+      if (draftKey) drafts.update(draftKey, { dispatch: text });
       dispatchField.focus({ preventScroll: true });
     },
     "dispatch-go": dispatchNow,
@@ -896,6 +955,7 @@ export function installPopover(actions: PopoverActions): Popover {
       const id = pressed.getAttribute("data-instruction-id");
       if (!id) return;
       instructionId = id;
+      if (mode.kind === "prompt" && draftKey) drafts.update(draftKey, { instructionId: id });
       void actions.rememberInstruction(id).catch((error: unknown) => logError("Could not remember the instruction", error));
       if (mode.kind === "prompt") void fillPromptCard();
     },

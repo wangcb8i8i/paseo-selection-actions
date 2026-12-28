@@ -1,39 +1,18 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
+import { selectionUnitSchema } from "./selection";
 
-export const chatAnchorSchema = z.object({
-  kind: z.literal("chat"),
-  messageId: z.string().min(1),
-  role: z.enum(["user", "assistant", "other"]),
-});
+export { chatAnchorSchema, fileAnchorSchema } from "./selection";
+export type { ChatAnchor, FileAnchor } from "./selection";
 
-export const fileAnchorSchema = z.object({
-  kind: z.literal("file"),
-  path: z.string().min(1),
-  lineStart: z.number().int().positive().nullable(),
-  lineEnd: z.number().int().positive().nullable(),
-});
-
-export const annotationSchema = z.object({
-  id: z.string().min(1),
-  agentId: z.string().min(1),
-  /** The selection as Markdown when the host could serialize it, rendered text otherwise. */
-  quote: z.string().min(1),
-  /** Set when the whole selection sits in one code block, code span, or tool output. */
-  code: z.object({ language: z.string().nullable() }).nullable(),
-  /** The selection's rendered text; finds the passage again to place its marker. */
-  anchorText: z.string(),
-  anchor: z.union([chatAnchorSchema, fileAnchorSchema]).nullable(),
+/** A selection unit with the user's comment on it. */
+export const annotationSchema = selectionUnitSchema.extend({
   comment: z.string(),
   /** Pending annotations wait in the composer; sent ones went out with a message. */
   status: z.enum(["pending", "sent"]),
-  createdAt: z.string(),
-  updatedAt: z.string(),
 });
 
 export type Annotation = z.infer<typeof annotationSchema>;
-export type ChatAnchor = z.infer<typeof chatAnchorSchema>;
-export type FileAnchor = z.infer<typeof fileAnchorSchema>;
 
 export const listAnnotations = defineRpc({
   name: "selection-actions.list",

@@ -1,7 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { chatAnchorSchema, fileAnchorSchema } from "./annotations";
 import { formatBlock } from "./format";
+import { selectionFieldsSchema } from "./selection";
 
 export const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
 export const DISPATCH_TIMELINE_KIND = "selection-actions-dispatch-result";
@@ -11,10 +11,7 @@ export const DISPATCH_CHILD_TITLE = "Dispatch";
 export const dispatchStatusSchema = z.enum(["done", "error", "timeout", "permission"]);
 export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;
 
-export const dispatchSelectionSchema = z.object({
-  quote: z.string().min(1),
-  code: z.object({ language: z.string().nullable() }).nullable(),
-  anchor: z.union([chatAnchorSchema, fileAnchorSchema]).nullable(),
+export const dispatchSelectionSchema = selectionFieldsSchema.extend({
   label: z.string().nullable(),
 });
 export type DispatchSelection = z.infer<typeof dispatchSelectionSchema>;

@@ -11,13 +11,10 @@
 
 import type { Annotation } from "../../shared/annotations";
 import type { AnnotationStore } from "../store";
+import { ChatPassageLocator, rowSignature } from "./anchors";
 import {
-  MESSAGE_ID_ATTRIBUTE,
-  MESSAGE_ROW,
-  USER_MESSAGE,
   agentIdAround,
   elementOf,
-  findPassage,
   visibleTranscripts,
   web,
   type DomButton,
@@ -54,12 +51,6 @@ const BADGE_CSS = `
 }
 `;
 
-interface Located {
-  range: DomRange;
-  /** The transcript rows searched, so a cached miss expires when they change. */
-  signature: string;
-}
-
 interface Visible {
   annotation: Annotation;
   range: DomRange;
@@ -83,8 +74,7 @@ export function installMarkers(
   const { host, root } = createLayer("markers", 2147482000);
   root.innerHTML = `<style>${BADGE_CSS}</style>`;
   const highlights = createHighlights();
-  const found = new Map<string, Located>();
-  const misses = new Map<string, string>();
+  const locator = new ChatPassageLocator();
   const badges = new Map<string, { element: DomButton; entry: Visible }>();
   let visible: Visible[] = [];
   let frame = 0;
@@ -110,7 +100,7 @@ export function installMarkers(
       for (const annotation of annotations) {
         if (annotation.status === "pending") number += 1;
         if (annotation.anchor?.kind !== "chat") continue;
-        const range = locate(transcript, annotation, signature);
+        const range = locator.locate(transcript, annotation, signature);
         if (!range) continue;
         const entry = { annotation, range, reference: transcript };
         visible.push(entry);
@@ -162,30 +152,6 @@ export function installMarkers(
     badge.element.style.setProperty("top", `${Math.round(top)}px`);
   };
 
-  const locate = (transcript: DomElement, annotation: Annotation, signature: string): DomRange | null => {
-    const anchor = annotation.anchor;
-    if (!anchor || anchor.kind !== "chat") return null;
-    const cached = found.get(annotation.id);
-    if (cached && isIntact(cached.range, annotation.anchorText)) return cached.range;
-    if (misses.get(annotation.id) === signature) return null;
-    const rows = Array.from(transcript.querySelectorAll(MESSAGE_ROW)).filter(
-      (row) => row.getAttribute(MESSAGE_ID_ATTRIBUTE) === anchor.messageId,
-    );
-    const range =
-      (rows.length > 0 ? findPassage(rows, annotation.anchorText) : null) ??
-      (anchor.role === "user"
-        ? findPassage(Array.from(transcript.querySelectorAll(USER_MESSAGE)), annotation.anchorText)
-        : null);
-    if (range) {
-      found.set(annotation.id, { range, signature });
-      misses.delete(annotation.id);
-    } else {
-      found.delete(annotation.id);
-      misses.set(annotation.id, signature);
-    }
-    return range;
-  };
-
   const schedule = () => {
     if (frame === 0) frame = web.window.requestAnimationFrame(refresh);
   };
@@ -194,7 +160,7 @@ export function installMarkers(
     open(
       annotation,
       () => {
-        const current = found.get(annotation.id)?.range ?? range;
+        const current = locator.rangeOf(annotation.id) ?? range;
         if (!current.startContainer.isConnected) return null;
         const rects = current.getClientRects();
         return rects.length > 0 ? rects[rects.length - 1]! : null;
@@ -234,7 +200,7 @@ export function installMarkers(
   return {
     reveal(annotation, options) {
       const transcript = visibleTranscripts().find((element) => agentIdAround(element) === annotation.agentId);
-      const range = transcript ? locate(transcript, annotation, rowSignature(transcript)) : null;
+      const range = transcript ? locator.locate(transcript, annotation, rowSignature(transcript)) : null;
       const start = range ? elementOf(range.startContainer) : null;
       if (!transcript || !range || !start) return false;
       if (options?.edit) {
@@ -259,6 +225,7 @@ export function installMarkers(
     },
     dispose() {
       web.window.clearTimeout(revealTimer);
+      locator.clear();
       observer.disconnect();
       unsubscribe();
       web.window.removeEventListener("scroll", schedule, true);
@@ -288,19 +255,3 @@ function createHighlights(): Record<HighlightName, DomHighlight> | null {
   return highlights;
 }
 
-/** The rendered rows, so a passage that was not found is searched again only when they change. */
-function rowSignature(transcript: DomElement): string {
-  const rows = transcript.querySelectorAll("[data-history-row-id]");
-  if (rows.length === 0) return "0";
-  const first = rows[0]!.getAttribute("data-history-row-id");
-  const last = rows[rows.length - 1]!.getAttribute("data-history-row-id");
-  return `${rows.length}:${first}:${last}`;
-}
-
-function isIntact(range: DomRange, anchorText: string): boolean {
-  return (
-    range.startContainer.isConnected &&
-    range.endContainer.isConnected &&
-    range.toString().replace(/\s+/g, "") === anchorText.replace(/\s+/g, "")
-  );
-}

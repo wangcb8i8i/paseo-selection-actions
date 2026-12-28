@@ -4,12 +4,13 @@ import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
 import { generatePromptRpc } from "../shared/prompt";
 import { dispatchRpc } from "../shared/dispatch";
+import { selectionFieldsOf } from "../shared/selection";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
 import { sendQueued } from "./actions";
 import type { AgentDirectory } from "./agents";
 import { anchorLabel, formatBlock, formatQuickReply, paragraphAfter } from "./format";
 import { installRewindCleanup } from "./rewind";
-import type { AnnotationStore } from "./store";
+import { CardDraftStore, type AnnotationStore } from "./store";
 import {
   currentServerId,
   composerAround,
@@ -59,6 +60,7 @@ export function installWebSelectionActions(
   const stopWatchingTabs = watchAgentTabFocus(noteFocus);
 
   const removePageStyle = installPageStyle();
+  const drafts = new CardDraftStore();
   let markers: Markers | null = null;
   const popover = installPopover({
     ownsChat: (agentId) => agents.has(agentId),
@@ -83,10 +85,7 @@ export function installWebSelectionActions(
     async annotate(passage: Passage, targetAgentId: string, comment: string) {
       await store.add({
         agentId: targetAgentId,
-        quote: passage.quote,
-        code: passage.code,
-        anchorText: passage.anchorText,
-        anchor: passage.anchor,
+        ...selectionFieldsOf(passage),
         comment,
       });
       const active = web.document.activeElement;
@@ -95,26 +94,16 @@ export function installWebSelectionActions(
       if (fromCard && passage.source === "chat") composerAround(passage.container)?.focus({ preventScroll: true });
     },
     async sendAnnotation(passage: Passage, targetAgentId: string, comment: string) {
-      await sendQueued(
-        client.paseo,
-        targetAgentId,
-        formatBlock({ quote: passage.quote, code: passage.code, anchor: passage.anchor, comment }),
-      );
-      const saved = await store.add({
-        agentId: targetAgentId,
-        quote: passage.quote,
-        code: passage.code,
-        anchorText: passage.anchorText,
-        anchor: passage.anchor,
-        comment,
-      });
+      const fields = selectionFieldsOf(passage);
+      await sendQueued(client.paseo, targetAgentId, formatBlock({ ...fields, comment }));
+      const saved = await store.add({ agentId: targetAgentId, ...fields, comment });
       await store.markSent(targetAgentId, [saved.id]);
     },
     async quickReply(passage: Passage, targetAgentId: string, text: string) {
       await sendQueued(
         client.paseo,
         targetAgentId,
-        formatQuickReply(text, { quote: passage.quote, code: passage.code, anchor: passage.anchor }),
+        formatQuickReply(text, selectionFieldsOf(passage)),
       );
     },
     async dispatch(passage: Passage, targetAgentId: string, instruction: string, resultCard: boolean) {
@@ -123,9 +112,7 @@ export function installWebSelectionActions(
         instruction,
         resultCard,
         selection: {
-          quote: passage.quote,
-          code: passage.code,
-          anchor: passage.anchor,
+          ...selectionFieldsOf(passage),
           label: anchorLabel(passage.anchor),
         },
       });
@@ -171,7 +158,7 @@ export function installWebSelectionActions(
     save: (annotation: Annotation, comment: string) => store.setComment(annotation, comment),
     remove: (annotation: Annotation) => store.remove(annotation.agentId, [annotation.id]),
     closed: (annotation: Annotation) => markers?.release(annotation.id),
-  });
+  }, drafts);
   const installed = installMarkers(store, popover.showAnnotation);
   markers = installed;
   installedMarkers = installed;
@@ -180,6 +167,7 @@ export function installWebSelectionActions(
 
   return () => {
     if (installedMarkers === installed) installedMarkers = null;
+    drafts.clear();
     removeRewindCleanup();
     removeSendHook();
     installed.dispose();

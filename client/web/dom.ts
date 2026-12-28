@@ -11,7 +11,7 @@
  * `client/web` imports this module, and only after `isWebDom()` passed.
  */
 
-import type { Annotation } from "../../shared/annotations";
+import type { SelectionAnchor } from "../../shared/selection";
 
 // ---------------------------------------------------------------------------
 // Host DOM contract
@@ -412,7 +412,7 @@ export function composerForAgent(agentId: string): DomTextArea | null {
 }
 
 /** The transcript row `element` sits in, and what kind of message it shows. */
-export function rowAnchor(element: DomElement): Annotation["anchor"] {
+export function rowAnchor(element: DomElement): SelectionAnchor | null {
   const messageId = element.closest(MESSAGE_ROW)?.getAttribute(MESSAGE_ID_ATTRIBUTE);
   if (!messageId) return null;
   const role = element.closest(USER_MESSAGE)

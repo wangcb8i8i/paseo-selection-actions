@@ -3,14 +3,9 @@
  * Pure functions, no DOM and no React Native.
  */
 
-import type { Annotation } from "./annotations";
+import type { SelectionFields } from "./selection";
 
-export interface BlockSource {
-  quote: string;
-  code: { language: string | null } | null;
-  anchor: Annotation["anchor"];
-  comment?: string;
-}
+export type BlockSource = Pick<SelectionFields, "quote" | "code" | "anchor"> & { comment?: string };
 
 /** One attachment block, in the shape Paseo sends annotated browser elements in. */
 export function formatBlock(source: BlockSource): string {

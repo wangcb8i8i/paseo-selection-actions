@@ -5,12 +5,13 @@
 
 import type { Annotation } from "../shared/annotations";
 import { excerpt, formatBlock, type BlockSource } from "../shared/format";
+import type { SelectionAnchor } from "../shared/selection";
 
 export { excerpt, formatBlock };
 export type { BlockSource };
 
 /** Every waiting annotation as one block of text, in the order the panel lists them. */
-export function formatAnnotations(annotations: readonly Annotation[]): string {
+export function formatAnnotations(annotations: readonly (Annotation | BlockSource)[]): string {
   return annotations.map((annotation) => formatBlock(annotation)).join("\n\n");
 }
 
@@ -31,7 +32,7 @@ export function paragraphAfter(existing: string, block: string): string {
  * Where a passage sits, in words the prompt model can repeat: "assistant 消息"
  * or "src/a.ts:12-20".
  */
-export function anchorLabel(anchor: Annotation["anchor"]): string | null {
+export function anchorLabel(anchor: SelectionAnchor | null): string | null {
   if (!anchor) return null;
   if (anchor.kind === "file") {
     const range =

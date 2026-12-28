@@ -5,16 +5,14 @@ import {
   saveAnnotations,
   type Annotation,
 } from "../shared/annotations";
+import type { SelectionFields } from "../shared/selection";
 import { logError } from "./log";
 
 type Rpc = PluginClientContext["rpc"];
 
 const EMPTY: readonly Annotation[] = [];
 
-export type NewAnnotation = Pick<
-  Annotation,
-  "agentId" | "quote" | "code" | "anchorText" | "anchor" | "comment"
->;
+export type NewAnnotation = SelectionFields & Pick<Annotation, "agentId" | "comment">;
 
 /** A draft card's generation state; dropped once the card closes. */
 export interface GenerationState {
@@ -175,6 +173,55 @@ export class AnnotationStore {
 
   private notify(): void {
     for (const listener of [...this.listeners]) listener();
+  }
+}
+
+/** What a selection's card holds before the user commits it. */
+export interface CardDraft {
+  note: string;
+  prompt: string;
+  dispatch: string;
+  resultCard: boolean;
+  instructionId: string | null;
+  candidates: string[];
+}
+
+const EMPTY_DRAFT: CardDraft = {
+  note: "",
+  prompt: "",
+  dispatch: "",
+  resultCard: false,
+  instructionId: null,
+  candidates: [],
+};
+
+const DRAFT_CAP = 50;
+
+/** In-memory card drafts keyed by selection unit; closing a card leaves its draft here. */
+export class CardDraftStore {
+  private readonly drafts = new Map<string, CardDraft>();
+
+  get(key: string): CardDraft {
+    return this.drafts.get(key) ?? EMPTY_DRAFT;
+  }
+
+  update(key: string, patch: Partial<CardDraft>): void {
+    const next = { ...this.get(key), ...patch };
+    this.drafts.delete(key);
+    this.drafts.set(key, next);
+    while (this.drafts.size > DRAFT_CAP) {
+      const oldest = this.drafts.keys().next().value;
+      if (oldest === undefined) break;
+      this.drafts.delete(oldest);
+    }
+  }
+
+  delete(key: string): void {
+    this.drafts.delete(key);
+  }
+
+  clear(): void {
+    this.drafts.clear();
   }
 }
 
