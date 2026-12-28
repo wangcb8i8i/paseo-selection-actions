@@ -62,7 +62,10 @@ async function readAll(): Promise<Map<string, Annotation>> {
     throw error;
   }
   const parsed = fileSchema.parse(JSON.parse(raw));
-  return new Map(parsed.annotations.map((annotation) => [annotation.id, annotation]));
+  // Sent records from older versions no longer describe anything the plugin
+  // keeps; dropping them here clears them on the next write.
+  const pending = parsed.annotations.filter((annotation) => annotation.status === "pending");
+  return new Map(pending.map((annotation) => [annotation.id, annotation]));
 }
 
 async function persist(all: Map<string, Annotation>): Promise<void> {

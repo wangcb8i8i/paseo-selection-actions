@@ -88,9 +88,6 @@ const PAGE_CSS = `
 ::highlight(paseo-selection-pending) {
   background-color: color-mix(in srgb, ${BADGE_COLOR} 18%, transparent);
 }
-::highlight(paseo-selection-sent) {
-  background-color: color-mix(in srgb, var(--colors-foreground) 8%, transparent);
-}
 ::highlight(paseo-selection-focus) {
   background-color: color-mix(in srgb, ${BADGE_COLOR} 32%, transparent);
 }

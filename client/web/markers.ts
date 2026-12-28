@@ -98,17 +98,17 @@ export function installMarkers(
       const signature = rowSignature(transcript);
       let number = 0;
       for (const annotation of annotations) {
-        if (annotation.status === "pending") number += 1;
+        if (annotation.status !== "pending") continue;
+        number += 1;
         if (annotation.anchor?.kind !== "chat") continue;
         const range = locator.locate(transcript, annotation, signature);
         if (!range) continue;
         const entry = { annotation, range, reference: transcript };
         visible.push(entry);
-        highlights?.[annotation.status].add(range);
+        highlights?.pending.add(range);
         if (annotation.id === hovered || annotation.id === opened || annotation.id === revealed) {
           highlights?.focus.add(range);
         }
-        if (annotation.status !== "pending") continue;
         const line = range.getClientRects()[0] ?? range.getBoundingClientRect();
         if (line.bottom < bounds.top || line.top > bounds.bottom) continue;
         const left = Math.max(bounds.left, line.left - BADGE_SIZE / 2);
@@ -238,7 +238,7 @@ export function installMarkers(
   };
 }
 
-type HighlightName = Annotation["status"] | "focus";
+type HighlightName = "pending" | "focus";
 
 function createHighlights(): Record<HighlightName, DomHighlight> | null {
   const { Highlight, CSS } = web;
@@ -246,7 +246,6 @@ function createHighlights(): Record<HighlightName, DomHighlight> | null {
   if (!Highlight || !registry) return null;
   const highlights: Record<HighlightName, DomHighlight> = {
     pending: new Highlight(),
-    sent: new Highlight(),
     focus: new Highlight(),
   };
   for (const [name, highlight] of Object.entries(highlights)) {

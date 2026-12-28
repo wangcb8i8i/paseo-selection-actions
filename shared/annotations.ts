@@ -8,7 +8,10 @@ export type { ChatAnchor, FileAnchor } from "./selection";
 /** A selection unit with the user's comment on it. */
 export const annotationSchema = selectionUnitSchema.extend({
   comment: z.string(),
-  /** Pending annotations wait in the composer; sent ones went out with a message. */
+  /**
+   * Only waiting annotations exist; "sent" is read from files earlier
+   * versions wrote and is dropped when the file is loaded.
+   */
   status: z.enum(["pending", "sent"]),
 });
 

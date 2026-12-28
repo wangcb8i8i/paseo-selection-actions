@@ -58,6 +58,7 @@ export class AnnotationStore {
       .then(({ annotations }) => {
         const byAgent = new Map<string, Annotation[]>();
         for (const annotation of annotations) {
+          if (annotation.status !== "pending") continue;
           const list = byAgent.get(annotation.agentId);
           if (list) list.push(annotation);
           else byAgent.set(annotation.agentId, [annotation]);
@@ -89,10 +90,6 @@ export class AnnotationStore {
   async setComment(annotation: Annotation, comment: string): Promise<void> {
     if (annotation.comment === comment) return;
     await this.replace(annotation.agentId, [annotation.id], (current) => ({ ...current, comment }));
-  }
-
-  async markSent(agentId: string, ids: readonly string[]): Promise<void> {
-    await this.replace(agentId, ids, (current) => ({ ...current, status: "sent" }));
   }
 
   async remove(agentId: string, ids: readonly string[]): Promise<void> {

@@ -49,7 +49,7 @@ export function installSendHook(store: AnnotationStore): () => void {
       return;
     }
     const ids = annotations.map((annotation) => annotation.id);
-    store.markSent(agentId, ids).catch((error: unknown) => logError("Could not mark annotations sent", error));
+    store.remove(agentId, ids).catch((error: unknown) => logError("Could not drop sent annotations", error));
   };
 
   const onKeyDown: DomListener = (raw) => {

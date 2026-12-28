@@ -165,8 +165,7 @@ const POPOVER_CSS = `
 .candidates { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
 .candidate { display: block; width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 6px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground); font: inherit; line-height: 20px; }
 .candidate:hover:not(:disabled) { background: var(--colors-surface2); }
-.comment { max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 20px; user-select: text; -webkit-user-select: text; }
-.comment:empty, .error:empty { display: none; }
+.error:empty { display: none; }
 .error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); overflow-wrap: anywhere; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .action { min-height: 32px; padding: 0 12px; border-radius: 12px; line-height: 18px; }
@@ -218,7 +217,6 @@ const MARKUP = `
         <span>完成后在父会话插入结果卡片</span>
       </label>
     </div>
-    <div class="comment" data-role="comment"></div>
     <div class="error" role="alert" data-role="error"></div>
     <div class="actions">
       <button class="action ghost" data-action="remove" hidden>删除</button>
@@ -237,7 +235,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   root.innerHTML = MARKUP;
   const panel = root.querySelector(".panel")!;
   const titleNode = root.querySelector('[data-role="title"]')!;
-  const commentNode = root.querySelector('[data-role="comment"]')!;
   const errorNode = root.querySelector('[data-role="error"]')!;
   const targetRow = root.querySelector('[data-role="target"]')!;
   const targetLabel = root.querySelector('[data-role="target-label"]')!;
@@ -589,7 +586,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     draft?.clear();
     draft?.add(selected.range);
     titleNode.textContent = kind === "annotate" ? "Note" : kind === "quick" ? "Reply" : kind === "dispatch" ? "Dispatch" : "Draft";
-    commentNode.textContent = "";
     targetList.hidden = true;
     candidatesNode.innerHTML = "";
     showField(noteField, kind === "annotate");
@@ -726,17 +722,15 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     draft?.clear();
     selectMode("annotation", reference);
     cardChat = reference;
-    const isPending = annotation.status === "pending";
-    titleNode.textContent = isPending ? "批注" : "已发送的批注";
-    showField(noteField, isPending);
+    titleNode.textContent = "批注";
+    showField(noteField, true);
     showField(promptField, false);
     showField(dispatchField, false);
-    noteField.value = isPending ? annotation.comment : "";
+    noteField.value = annotation.comment;
     noteField.placeholder = "写一句批注（可留空，只引用原文）…";
-    commentNode.textContent = isPending ? "" : annotation.comment;
     removeButton.hidden = false;
     button("cancel").hidden = true;
-    submitButton.hidden = !isPending;
+    submitButton.hidden = false;
     submitButton.textContent = "保存";
     sendNoteButton.hidden = true;
     generateButton.hidden = true;
@@ -745,10 +739,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     candidatesNode.innerHTML = "";
     cardAnchor = { rect: anchor, align: "end" };
     placeCard();
-    if (isPending) {
-      noteField.focus({ preventScroll: true });
-      noteField.setSelectionRange(noteField.value.length, noteField.value.length);
-    }
+    noteField.focus({ preventScroll: true });
+    noteField.setSelectionRange(noteField.value.length, noteField.value.length);
   };
 
   const currentSelected = (): Selected | null => {
@@ -777,10 +769,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
         drafts.delete(key);
       });
     } else if (current.kind === "annotation") {
-      if (current.annotation.status !== "pending") {
-        hide();
-        return;
-      }
       const text = noteField.value.trim();
       void run(() => actions.save(current.annotation, text));
     }

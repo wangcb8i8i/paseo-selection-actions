@@ -80,7 +80,7 @@ function createWaitingPanel(store: AnnotationStore): ComponentType<PluginCompose
       setSending(true);
       try {
         await sendQueued(paseo, agentId, formatAnnotations(pending));
-        await store.markSent(agentId, pending.map((annotation) => annotation.id));
+        await store.remove(agentId, pending.map((annotation) => annotation.id));
         close();
       } catch (error) {
         report("发送失败")(error);
