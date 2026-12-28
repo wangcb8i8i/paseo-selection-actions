@@ -108,9 +108,11 @@ function createDispatchInboxPanel(store: DispatchInboxStore): ComponentType<Plug
             jobs.map((job) => (
               <View key={job.jobId} style={styles.job}>
                 <View style={styles.jobHead}>
-                  <Text style={[styles.status, { color: statusColor(theme, job.status), borderColor: statusColor(theme, job.status) }]}>
-                    {dispatchStatusLabel(job.status)}
-                  </Text>
+                  {job.status !== "done" ? (
+                    <Text style={[styles.status, { color: statusColor(theme, job.status), borderColor: statusColor(theme, job.status) }]}>
+                      {dispatchStatusLabel(job.status)}
+                    </Text>
+                  ) : null}
                   <Text style={styles.instr} numberOfLines={1}>
                     {job.instruction}
                   </Text>
