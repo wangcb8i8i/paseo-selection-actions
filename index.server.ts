@@ -1,6 +1,7 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { pickInstruction, selectionSettings } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
+import { testEndpointRpc } from "./shared/endpoint";
 import { dispatchRpc } from "./shared/dispatch";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
 import { listDrafts, removeDraft, saveDraft } from "./shared/drafts";
@@ -8,7 +9,7 @@ import { SelectionUnitStore } from "./server/store";
 import { DispatchLinkStore } from "./server/dispatch-store";
 import { startDispatch } from "./server/dispatch";
 import { readRecentConversation } from "./server/context";
-import { requestPrompts } from "./server/llm";
+import { probeEndpoint, requestPrompts } from "./server/llm";
 
 export default function contribute(server: PluginServerContext) {
   const store = new SelectionUnitStore();
@@ -33,6 +34,7 @@ export default function contribute(server: PluginServerContext) {
     await store.removeDraft(key);
     return {};
   });
+  server.handle(testEndpointRpc, async ({ endpoint }) => probeEndpoint(endpoint));
   server.handle(generatePromptRpc, async (input: GeneratePromptInput, context: PluginHandlerContext) => {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);

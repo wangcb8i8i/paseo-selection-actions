@@ -18,7 +18,10 @@ export interface PromptRequest {
   recent: string;
 }
 
+type ChatMessage = { role: "system" | "user"; content: string };
+
 const REQUEST_TIMEOUT_MS = 60_000;
+const PROBE_TIMEOUT_MS = 20_000;
 
 /** True for names a request may reach over plain http: loopback and private LAN ranges. */
 function isLocalNetwork(hostname: string): boolean {
@@ -55,7 +58,7 @@ function clip(text: string, limit: number): string {
 }
 
 /** The two messages, with every placeholder of the user's skeletons filled in. */
-export function buildMessages(request: PromptRequest): Array<{ role: "system" | "user"; content: string }> {
+export function buildMessages(request: PromptRequest): ChatMessage[] {
   const raw = request.rawInstruction.trim();
   if (!raw) throw new Error("先写一句你的要求，再点生成");
   const values: Record<string, string> = {
@@ -76,14 +79,13 @@ interface ChatCompletionResponse {
   error?: { message?: unknown };
 }
 
-export async function requestPrompts(request: PromptRequest): Promise<string[]> {
-  const url = chatCompletionsUrl(request.endpoint);
-  const messages = buildMessages(request);
+async function chatCompletion(endpoint: Endpoint, messages: ChatMessage[], timeoutMs: number): Promise<string> {
+  const url = chatCompletionsUrl(endpoint);
   const headers: Record<string, string> = { "content-type": "application/json" };
-  const apiKey = request.endpoint.apiKey.trim();
+  const apiKey = endpoint.apiKey.trim();
   if (apiKey) headers.authorization = `Bearer ${apiKey}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let body: ChatCompletionResponse;
   try {
     const response = await fetch(url, {
@@ -92,7 +94,7 @@ export async function requestPrompts(request: PromptRequest): Promise<string[]> 
       redirect: "error",
       signal: controller.signal,
       body: JSON.stringify({
-        model: request.endpoint.model.trim(),
+        model: endpoint.model.trim(),
         messages,
       }),
     });
@@ -116,7 +118,29 @@ export async function requestPrompts(request: PromptRequest): Promise<string[]> 
     const message = typeof body.error?.message === "string" ? `：${body.error.message}` : "";
     throw new Error(`模型没有返回内容${message}`);
   }
-  return parseCandidates(content);
+  return content;
+}
+
+export async function requestPrompts(request: PromptRequest): Promise<string[]> {
+  const messages = buildMessages(request);
+  return parseCandidates(await chatCompletion(request.endpoint, messages, REQUEST_TIMEOUT_MS));
+}
+
+const PROBE_MESSAGES: ChatMessage[] = [
+  { role: "system", content: PROMPT_OUTPUT_CONTRACT },
+  { role: "user", content: "连通性测试：把「测试连接」四个字改写成一条简短的 prompt，只按输出要求返回 JSON。" },
+];
+
+export interface EndpointProbe {
+  ms: number;
+  sample: string;
+}
+
+export async function probeEndpoint(endpoint: Endpoint): Promise<EndpointProbe> {
+  const startedAt = Date.now();
+  const content = await chatCompletion(endpoint, PROBE_MESSAGES, PROBE_TIMEOUT_MS);
+  const [first = ""] = parseCandidates(content);
+  return { ms: Date.now() - startedAt, sample: clip(first, 80) };
 }
 
 /** Reads the prompt candidates out of the model's reply. */

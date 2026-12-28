@@ -1,5 +1,5 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { useSettings } from "@getpaseo/plugin/client";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import {
   SettingsAction,
   SettingsCard,
@@ -11,6 +11,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { DEFAULT_SKELETONS, PROMPT_LIMITS } from "../shared/prompt";
+import { testEndpointRpc } from "../shared/endpoint";
 import {
   CONTEXT_LIMIT_BOUNDS,
   selectionSettings,
@@ -33,6 +34,12 @@ interface LimitTexts {
   chars: string;
 }
 
+interface ProbeState {
+  key: string;
+  ok: boolean;
+  text: string;
+}
+
 function parseLimit(text: string, bounds: { min: number; max: number }): number | null {
   const trimmed = text.trim();
   if (!/^\d+$/.test(trimmed)) return null;
@@ -51,6 +58,9 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
   const toast = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [limitTexts, setLimitTexts] = useState<LimitTexts | null>(null);
+  const testEndpoint = useRpc(testEndpointRpc);
+  const [probe, setProbe] = useState<ProbeState | null>(null);
+  const [probePending, setProbePending] = useState(false);
 
   if (settings.status === "loading") {
     return (
@@ -76,6 +86,29 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     draft && draft.revision === settings.revision ? draft.values : settings.values;
   const dirty = draft !== null && draft.revision === settings.revision;
   const update = (next: SettingsValues) => setDraft({ revision: settings.revision, values: next });
+
+  const endpointDraft = {
+    baseUrl: values.endpoint.baseUrl.trim(),
+    apiKey: values.endpoint.apiKey.trim(),
+    model: values.endpoint.model.trim(),
+  };
+  const endpointKey = JSON.stringify([endpointDraft.baseUrl, endpointDraft.apiKey, endpointDraft.model]);
+  const shownProbe = probe && probe.key === endpointKey ? probe : null;
+
+  const testConnection = async () => {
+    if (probePending || !endpointDraft.baseUrl || !endpointDraft.model) return;
+    const key = endpointKey;
+    setProbePending(true);
+    setProbe(null);
+    try {
+      const { ms, sample } = await testEndpoint({ endpoint: endpointDraft });
+      setProbe({ key, ok: true, text: `连通正常 · ${(ms / 1000).toFixed(1)}s · 示例：${sample}` });
+    } catch (error) {
+      setProbe({ key, ok: false, text: error instanceof Error ? error.message : String(error) });
+    } finally {
+      setProbePending(false);
+    }
+  };
 
   const texts =
     limitTexts && limitTexts.revision === settings.revision
@@ -541,6 +574,20 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
               style={inputStyle(theme)}
             />
           </FieldBlock>
+          <SettingsAction
+            label="测试连接"
+            hint="用上面当前填的值发一条最小请求；通过代表地址、Key、模型名与 JSON 输出契约都通。不会保存设置"
+            actionLabel={probePending ? "测试中…" : "测试"}
+            disabled={probePending || !endpointDraft.baseUrl || !endpointDraft.model || settings.saving}
+            onPress={() => void testConnection()}
+          />
+          {shownProbe ? (
+            <SettingsRow
+              label={shownProbe.ok ? "连接正常" : "连接失败"}
+              hint={shownProbe.ok ? shownProbe.text : undefined}
+              error={shownProbe.ok ? undefined : shownProbe.text}
+            />
+          ) : null}
         </SettingsCard>
       </SettingsSection>
 

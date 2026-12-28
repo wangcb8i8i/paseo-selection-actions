@@ -21,7 +21,7 @@ Open **Settings > Plugins > 选区动作** and fill in:
 - Dispatch presets: capsule label and instruction text, in order.
 - Instruction templates: named system instructions; the last one used is preselected next time.
 - Message skeletons: the system and user message templates sent to the model. Placeholders `{{指令模板}}`, `{{输出契约}}`, `{{最近对话}}`, `{{引用原文}}`, `{{原始指令}}` are filled in at generation time; a placeholder alone on its line whose value is empty takes that line and the `【…】` heading above it with it; unknown placeholders stay as written.
-- LLM endpoint: base URL (for example `https://api.deepseek.com/v1`), API key, and model. Only an OpenAI-compatible `/chat/completions` endpoint is supported. Public endpoints must use https; plain http is accepted for loopback and private LAN addresses (10/8, 172.16/12, 192.168/16, 169.254/16, `.local`, IPv6 unique-local).
+- LLM endpoint: base URL (for example `https://api.deepseek.com/v1`), API key, and model. Only an OpenAI-compatible `/chat/completions` endpoint is supported. Public endpoints must use https; plain http is accepted for loopback and private LAN addresses (10/8, 172.16/12, 192.168/16, 169.254/16, `.local`, IPv6 unique-local). The section's test action sends one minimal generation with the three fields as currently typed (nothing is saved) and reports whether the endpoint, key, model, and JSON reply contract all work.
 
 Requires Paseo 0.22.1 or later. Works in the desktop app; mobile platforms use the system selection menu, which a plugin cannot extend.
 
