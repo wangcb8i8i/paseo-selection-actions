@@ -9,7 +9,7 @@ const filePath = join(stateDir, "dispatch-jobs.json");
 
 const fileSchema = z.object({ version: z.literal(1), jobs: z.array(dispatchJobSchema) });
 
-/** How many finished jobs one parent conversation keeps; older read ones go first. */
+/** How many finished jobs one parent conversation keeps. */
 const JOBS_PER_PARENT_CAP = 50;
 
 /** Dispatch job records for the conversation inbox, persisted across reloads and restarts. */
@@ -32,16 +32,6 @@ export class DispatchJobStore {
     return this.mutate((jobs) => {
       jobs.push(job);
       pruneParent(jobs, job.parentAgentId);
-    });
-  }
-
-  markRead(jobIds: readonly string[]): Promise<void> {
-    const ids = new Set(jobIds);
-    const readAt = new Date().toISOString();
-    return this.mutate((jobs) => {
-      for (const job of jobs) {
-        if (ids.has(job.jobId) && job.readAt === null) job.readAt = readAt;
-      }
     });
   }
 
@@ -85,9 +75,7 @@ function pruneParent(jobs: DispatchJob[], parentAgentId: string): void {
       if (jobs[index]!.parentAgentId === parentAgentId) indexes.push(index);
     }
     if (indexes.length <= JOBS_PER_PARENT_CAP) return;
-    const read = indexes.filter((index) => jobs[index]!.readAt !== null);
-    const pool = read.length > 0 ? read : indexes;
-    const victim = pool.reduce((oldest, index) =>
+    const victim = indexes.reduce((oldest, index) =>
       jobs[index]!.createdAt < jobs[oldest]!.createdAt ? index : oldest,
     );
     jobs.splice(victim, 1);

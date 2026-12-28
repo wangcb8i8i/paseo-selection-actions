@@ -286,7 +286,6 @@ async function deliver(
     await runtime.jobs.append({
       ...result,
       parentAgentId,
-      readAt: null,
     });
   } catch (error) {
     console.error("[selection-actions] could not persist dispatch job", error);

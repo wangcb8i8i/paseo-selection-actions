@@ -3,7 +3,6 @@ import {
   deleteDispatchJobs,
   dispatchJobsSubscription,
   listDispatchJobs,
-  markDispatchJobsRead,
   type DispatchJob,
 } from "../shared/dispatch-jobs";
 import { logError } from "./log";
@@ -42,16 +41,6 @@ export class DispatchInboxStore {
         this.loading = null;
       });
     return this.loading;
-  }
-
-  async markRead(jobIds: readonly string[]): Promise<void> {
-    if (jobIds.length === 0) return;
-    const ids = new Set(jobIds);
-    const readAt = new Date().toISOString();
-    this.mutate((jobs) =>
-      jobs.map((job) => (ids.has(job.jobId) && job.readAt === null ? { ...job, readAt } : job)),
-    );
-    await this.persist(() => this.client.rpc(markDispatchJobsRead, { jobIds: [...jobIds] }));
   }
 
   async remove(jobIds: readonly string[]): Promise<void> {

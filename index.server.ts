@@ -7,7 +7,6 @@ import {
   deleteDispatchJobs,
   dispatchJobsSubscription,
   listDispatchJobs,
-  markDispatchJobsRead,
 } from "./shared/dispatch-jobs";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
 import { listDrafts, removeDraft, saveDraft } from "./shared/drafts";
@@ -25,10 +24,6 @@ export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(selectionSettings);
 
   server.handle(listDispatchJobs, async () => ({ jobs: await jobs.list() }));
-  server.handle(markDispatchJobsRead, async ({ jobIds }) => {
-    await jobs.markRead(jobIds);
-    return {};
-  });
   server.handle(deleteDispatchJobs, async ({ jobIds }) => {
     await jobs.remove(jobIds);
     return {};
