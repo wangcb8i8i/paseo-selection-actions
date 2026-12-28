@@ -104,11 +104,10 @@ export function installWebSelectionActions(
         formatQuickReply(text, selectionFieldsOf(passage)),
       );
     },
-    async dispatch(passage: Passage, targetAgentId: string, instruction: string, resultCard: boolean) {
+    async dispatch(passage: Passage, targetAgentId: string, instruction: string) {
       await client.rpc(dispatchRpc, {
         parentAgentId: targetAgentId,
         instruction,
-        resultCard,
         selection: {
           ...selectionFieldsOf(passage),
           label: anchorLabel(passage.anchor),

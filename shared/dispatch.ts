@@ -34,7 +34,6 @@ export const dispatchRpc = defineRpc({
     parentAgentId: z.string().min(1),
     instruction: z.string().min(1),
     selection: dispatchSelectionSchema,
-    resultCard: z.boolean().default(false),
   }),
   output: z.object({
     jobId: z.string().min(1),

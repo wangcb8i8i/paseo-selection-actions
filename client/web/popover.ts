@@ -67,7 +67,7 @@ export interface PopoverActions {
   sendAnnotation(passage: Passage, targetAgentId: string, comment: string): Promise<void>;
   quickReply(passage: Passage, targetAgentId: string, text: string): Promise<void>;
   /** Spawns a background child agent for this passage and instruction. */
-  dispatch(passage: Passage, targetAgentId: string, instruction: string, resultCard: boolean): Promise<void>;
+  dispatch(passage: Passage, targetAgentId: string, instruction: string): Promise<void>;
   generationOf(cardKey: string): GenerationState;
   /** The store keeps `cardKey` pending until the request settles. */
   generate(cardKey: string, passage: Passage, targetAgentId: string, instructionId: string | null, rawInstruction: string): Promise<string[]>;
@@ -212,10 +212,6 @@ const MARKUP = `
     <div class="section" data-section="dispatch">
       <div class="pills" data-role="preset-list"></div>
       <slot name="dispatch"></slot>
-      <label class="check">
-        <input type="checkbox" data-role="result-card" />
-        <span>完成后在父会话插入结果卡片</span>
-      </label>
     </div>
     <div class="error" role="alert" data-role="error"></div>
     <div class="actions">
@@ -248,7 +244,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const removeButton = root.querySelector('[data-action="remove"]') as DomButton;
   const generateButton = root.querySelector('[data-action="generate"]') as DomButton;
   const dispatchGoButton = root.querySelector('[data-action="dispatch-go"]') as DomButton;
-  const resultCardBox = root.querySelector('[data-role="result-card"]') as DomInput;
   const copyButton = root.querySelector('[data-action="copy"]') as DomButton;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
 
@@ -306,7 +301,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     syncDispatchDisabled();
     persistDraft();
   });
-  resultCardBox.addEventListener("change", () => persistDraft());
   const visibleField = (): DomTextArea => {
     if (!noteField.hidden) return noteField;
     if (!promptField.hidden) return promptField;
@@ -397,7 +391,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     else if (mode.kind === "prompt") patch.prompt = promptField.value;
     else if (mode.kind === "dispatch") {
       patch.dispatch = dispatchField.value;
-      patch.resultCard = resultCardBox.checked;
     } else return;
     drafts.update(draftKey, patch);
   };
@@ -441,7 +434,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     for (const action of ["submit", "cancel", "remove", "close", "generate", "pick-target", "send-note", "dispatch-go"]) {
       button(action).disabled = value;
     }
-    resultCardBox.disabled = value;
     syncGenerateDisabled();
     syncDispatchDisabled();
   };
@@ -461,7 +453,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     noteField.value = "";
     promptField.value = "";
     dispatchField.value = "";
-    resultCardBox.checked = false;
     errorNode.textContent = "";
     panel.removeAttribute("data-mode");
     if (closing.kind === "annotation") actions.closed(closing.annotation);
@@ -594,7 +585,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     noteField.value = "";
     promptField.value = "";
     dispatchField.value = "";
-    resultCardBox.checked = false;
     const saved = drafts.get(draftKey);
     if (kind === "annotate") {
       noteField.value = saved.note;
@@ -604,7 +594,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       renderCandidates(saved.candidates);
     } else if (kind === "dispatch") {
       dispatchField.value = saved.dispatch;
-      resultCardBox.checked = saved.resultCard;
     }
     noteField.placeholder = "写一句批注（可留空，只引用原文）…";
     promptField.placeholder = "写一句你的要求，例如：把这段改短一点…";
@@ -819,7 +808,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     }
     const key = draftKey;
     void run(async () => {
-      await actions.dispatch(current.selected.passage, target, instruction, resultCardBox.checked);
+      await actions.dispatch(current.selected.passage, target, instruction);
       drafts.delete(key);
     });
   };
