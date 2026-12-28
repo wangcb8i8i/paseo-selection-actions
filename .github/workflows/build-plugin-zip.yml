@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   build:
@@ -109,4 +110,27 @@ jobs:
             gh release upload "$TAG" "$ZIP_PATH" --clobber
           else
             gh release create "$TAG" "$ZIP_PATH" --verify-tag --title "$TAG" --generate-notes
+          fi
+
+      - name: Publish to npm
+        if: steps.release.outputs.release == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@^11.5.1
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "selection-actions@${VERSION}" version >/dev/null 2>&1; then
+            echo "selection-actions@${VERSION} is already published; skipping"
+            exit 0
+          fi
+          if [ -n "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" >> "$HOME/.npmrc"
+          fi
+          LATEST="$(npm view selection-actions dist-tags.latest 2>/dev/null || true)"
+          if [ -n "$LATEST" ] && [ "$LATEST" != "$VERSION" ] && ! printf '%s\n%s\n' "$LATEST" "$VERSION" | sort -V -C; then
+            echo "publishing ${VERSION} below latest ${LATEST}; leaving the latest dist-tag untouched"
+            npm publish --provenance --tag backfill
+          else
+            npm publish --provenance
           fi

@@ -5,6 +5,6 @@
   - `minor`：新增功能，或用户可感知的行为变更/移除。
   - `patch`：缺陷修复、文案与默认值微调、文档与 CI 等不改变既有行为的改动。
   - 每次推送递增一次、只进一位：同一批改动含多个 commit 时在 push 前统一递增一次；纯文档/CI/chore 的推送也升 patch。
-- 每个版本都要出现在 GitHub Release：每次推送时同时打并推送 `v<version>` tag（`git tag v<version>` 后 `git push origin v<version>`），由 `build-plugin-zip` 工作流自动创建 Release 并挂 `selection-actions-<version>.zip`；tag 必须等于 `v<package.json version>`，不一致 CI 会失败。
-- 不主动发布 npm，除非用户明确要求。
-- 回填旧版本的 Release：Actions → build-plugin-zip → Run workflow，`tag` 填已存在的 tag 名；没有 tag 的历史版本需先补 tag。
+- 每个版本都要同时出现在 GitHub Release 与 npm：每次推送时打并推送 `v<version>` tag（`git tag v<version>` 后 `git push origin v<version>`），由 `build-plugin-zip` 工作流自动创建 Release（挂 `selection-actions-<version>.zip`）并把同一版本发布到 npm；tag 必须等于 `v<package.json version>`，不一致 CI 会失败。
+- npm 发布认证二选一：仓库 Secret `NPM_TOKEN`（npm Granular/Automation token）；或在 npmjs.com 该包配置 Trusted Publishing（GitHub Actions，owner `wangcb8i8i`、repo `paseo-selection-actions`、workflow `build-plugin-zip.yml`）。已发布过的版本自动跳过。
+- 回填旧版本：Actions → build-plugin-zip → Run workflow，`tag` 填已存在的 tag 名；会同时补 Release 与 npm 包（低于当前 latest 的版本发到 `backfill` dist-tag，不拉低 latest）；没有 tag 的历史版本需先补 tag。
