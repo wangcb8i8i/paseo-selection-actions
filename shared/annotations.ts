@@ -8,10 +8,7 @@ export type { ChatAnchor, FileAnchor } from "./selection";
 /** A selection unit with the user's comment on it. */
 export const annotationSchema = selectionUnitSchema.extend({
   comment: z.string(),
-  /**
-   * Only waiting annotations exist; "sent" is read from files earlier
-   * versions wrote and is dropped when the file is loaded.
-   */
+  /** Only waiting annotations are stored; "sent" is a legacy value kept so the RPC shape is unchanged. */
   status: z.enum(["pending", "sent"]),
 });
 

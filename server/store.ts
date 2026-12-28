@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { annotationSchema, type Annotation } from "../shared/annotations";
+import type { Annotation } from "../shared/annotations";
 import { cardDraftSchema, type CardDraft } from "../shared/drafts";
 import { selectionFieldsOf, selectionFieldsSchema, selectionKey } from "../shared/selection";
 
@@ -10,7 +10,6 @@ import { selectionFieldsOf, selectionFieldsSchema, selectionKey } from "../share
 // deletes that directory when such a plugin is removed.
 const stateDir = join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "selection-actions");
 const filePath = join(stateDir, "selection-units.json");
-const legacyPath = join(stateDir, "annotations.json");
 
 const noteSchema = z.object({
   id: z.string().min(1),
@@ -31,7 +30,6 @@ const unitSchema = z.object({
 type StoredUnit = z.infer<typeof unitSchema>;
 
 const fileSchema = z.object({ version: z.literal(1), units: z.array(unitSchema) });
-const legacySchema = z.object({ version: z.literal(1), annotations: z.array(annotationSchema) });
 
 /**
  * Selection-unit state for every agent on this daemon in one JSON file:
@@ -160,51 +158,15 @@ export class SelectionUnitStore {
 }
 
 async function readAll(): Promise<Map<string, StoredUnit>> {
-  const current = await readText(filePath);
-  if (current !== null) {
-    const parsed = fileSchema.parse(JSON.parse(current));
-    return new Map(parsed.units.map((unit) => [unit.key, unit]));
-  }
-  const legacy = await readText(legacyPath);
-  if (legacy === null) return new Map();
-  const parsed = legacySchema.parse(JSON.parse(legacy));
-  const units = new Map<string, StoredUnit>();
-  for (const annotation of parsed.annotations) {
-    if (annotation.status !== "pending") continue;
-    const key = selectionKey(annotation.agentId, annotation);
-    const note = {
-      id: annotation.id,
-      agentId: annotation.agentId,
-      comment: annotation.comment,
-      createdAt: annotation.createdAt,
-      updatedAt: annotation.updatedAt,
-    };
-    const unit = units.get(key);
-    if (unit) {
-      unit.notes.push(note);
-      unit.updatedAt = annotation.updatedAt;
-    } else {
-      units.set(key, {
-        key,
-        fields: selectionFieldsOf(annotation),
-        notes: [note],
-        draft: null,
-        createdAt: annotation.createdAt,
-        updatedAt: annotation.updatedAt,
-      });
-    }
-  }
-  await persist(units);
-  return units;
-}
-
-async function readText(path: string): Promise<string | null> {
+  let raw: string;
   try {
-    return await readFile(path, "utf8");
+    raw = await readFile(filePath, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Map();
     throw error;
   }
+  const parsed = fileSchema.parse(JSON.parse(raw));
+  return new Map(parsed.units.map((unit) => [unit.key, unit]));
 }
 
 async function persist(all: Map<string, StoredUnit>): Promise<void> {
