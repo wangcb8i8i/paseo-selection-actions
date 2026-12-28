@@ -59,7 +59,8 @@ export function installWebSelectionActions(
   const stopWatchingTabs = watchAgentTabFocus(noteFocus);
 
   const removePageStyle = installPageStyle();
-  const drafts = new CardDraftStore();
+  const drafts = new CardDraftStore(client.rpc.bind(client));
+  void drafts.load();
   let markers: Markers | null = null;
   const popover = installPopover({
     ownsChat: (agentId) => agents.has(agentId),
@@ -163,7 +164,7 @@ export function installWebSelectionActions(
 
   return () => {
     if (installedMarkers === installed) installedMarkers = null;
-    drafts.clear();
+    drafts.dispose();
     removeSendHook();
     installed.dispose();
     popover.dispose();

@@ -3,24 +3,34 @@ import { pickInstruction, selectionSettings } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
 import { dispatchRpc } from "./shared/dispatch";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
-import { AnnotationStore } from "./server/store";
+import { listDrafts, removeDraft, saveDraft } from "./shared/drafts";
+import { SelectionUnitStore } from "./server/store";
 import { DispatchLinkStore } from "./server/dispatch-store";
 import { startDispatch } from "./server/dispatch";
 import { readRecentConversation } from "./server/context";
 import { requestPrompts } from "./server/llm";
 
 export default function contribute(server: PluginServerContext) {
-  const store = new AnnotationStore();
+  const store = new SelectionUnitStore();
   const links = new DispatchLinkStore();
   const settings = server.registerSettings(selectionSettings);
 
-  server.handle(listAnnotations, async () => ({ annotations: await store.all() }));
+  server.handle(listAnnotations, async () => ({ annotations: await store.annotations() }));
   server.handle(saveAnnotations, async ({ annotations }) => {
-    await store.save(annotations);
+    await store.saveAnnotations(annotations);
     return {};
   });
   server.handle(removeAnnotations, async ({ ids }) => {
-    await store.remove(ids);
+    await store.removeAnnotations(ids);
+    return {};
+  });
+  server.handle(listDrafts, async () => ({ drafts: await store.drafts() }));
+  server.handle(saveDraft, async ({ key, draft }) => {
+    await store.saveDraft(key, draft);
+    return {};
+  });
+  server.handle(removeDraft, async ({ key }) => {
+    await store.removeDraft(key);
     return {};
   });
   server.handle(generatePromptRpc, async (input: GeneratePromptInput, context: PluginHandlerContext) => {
