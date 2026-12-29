@@ -1,9 +1,9 @@
 {
   "id": "selection-actions",
   "name": "选区动作",
-  "description": "选中会话或文件里的文字：写批注随下一条消息发出、点快捷话术直接发、让配好的 LLM 生成 1-2 条 prompt。",
+  "description": "选中会话或文件里的文字：写批注随下一条消息发出、点快捷话术直接发、让配好的 LLM 改写出一条 prompt、派给子 agent 在后台去查。",
   "media": [],
   "requirements": {
-    "paseo": ">=0.22.1"
+    "paseo": ">=0.23.0"
   }
 }
