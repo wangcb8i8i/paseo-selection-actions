@@ -40,6 +40,13 @@ export class DispatchLinkStore {
     return null;
   }
 
+  updateInstruction(parentAgentId: string, instruction: string): Promise<void> {
+    return this.mutate((all) => {
+      const link = all.get(parentAgentId);
+      if (link) all.set(parentAgentId, { ...link, lastInstruction: instruction });
+    });
+  }
+
   set(link: DispatchLink): Promise<void> {
     return this.mutate((all) => {
       all.set(link.parentAgentId, link);

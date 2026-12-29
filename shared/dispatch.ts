@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { excerpt, formatBlock } from "./format";
+import { escapeEnvelopeText, excerpt, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
 export const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
@@ -53,40 +53,72 @@ export const handoffRpc = defineRpc({
   input: z.object({
     childAgentId: z.string().min(1),
     selection: dispatchSelectionSchema,
+    comment: z.string().default(""),
   }),
   output: z.object({}),
 });
 export type HandoffInput = z.infer<typeof handoffRpc.input>;
 
 /** Wraps a passage handed back to the parent so it arrives with its origin and task attached. */
-export function formatHandoffPrompt(input: { selection: DispatchSelection; instruction: string }): string {
-  const task = excerpt(input.instruction, 40).replace(/"/g, "&quot;");
+export function formatHandoffPrompt(input: {
+  selection: DispatchSelection;
+  instruction: string;
+  comment?: string;
+}): string {
+  const task = escapeEnvelopeText(excerpt(input.instruction, 40)).replace(/"/g, "&quot;");
   const taskAttribute = task.trim() ? ` task="${task}"` : "";
+  const comment = escapeEnvelopeText((input.comment ?? "").trim());
   return [
-    `<side-chat-handoff from="Dispatch 子会话"${taskAttribute}>`,
+    `<side-chat-feedback from="Dispatch 子会话"${taskAttribute}>`,
     "以下内容由用户从子会话中选中后交给你，是一段引用：",
     "",
-    formatBlock(input.selection),
-    "</side-chat-handoff>",
+    formatBlock({ ...escapeSelection(input.selection), comment }),
+    "</side-chat-feedback>",
   ].join("\n");
 }
+
+function escapeSelection(selection: DispatchSelection): DispatchSelection {
+  const anchor =
+    selection.anchor?.kind === "file"
+      ? { ...selection.anchor, path: escapeEnvelopeText(selection.anchor.path).replace(/"/g, "&quot;") }
+      : selection.anchor;
+  return {
+    ...selection,
+    quote: escapeEnvelopeText(selection.quote),
+    code: selection.code?.language ? { ...selection.code, language: escapeEnvelopeText(selection.code.language) } : selection.code,
+    anchor,
+  };
+}
+
+const MAX_LISTED_FILES = 12;
 
 export function formatDispatchPrompt(input: {
   selection: DispatchSelection;
   instruction: string;
   recent: string;
   reused?: boolean;
+  recentDelta?: boolean;
+  changedFiles?: string[];
 }): string {
   const sections: string[] = [];
   if (input.reused) {
     sections.push("【提示】这是一个新的独立任务；除非用户的指令明确提到之前的内容，否则不要沿用之前任务与结论。");
   }
-  sections.push(
-    "用户在会话里选中了一段内容，并给你派了这个任务。",
-    formatBlock(input.selection),
-    `【用户的指令】\n${input.instruction.trim()}`,
-  );
+  sections.push("用户在会话里选中了一段内容，并给你派了这个任务。");
   const recent = input.recent.trim();
-  if (recent) sections.push(`【父会话最近对话（仅用于理解上下文，不要复述）】\n${recent}`);
+  if (recent) {
+    const heading = input.recentDelta
+      ? "【父会话自上次派发后新增的对话（仅用于理解上下文，不要复述）】"
+      : "【父会话最近对话（仅用于理解上下文，不要复述）】";
+    sections.push(`${heading}\n${recent}`);
+  }
+  const files = (input.changedFiles ?? []).filter((file) => file.trim().length > 0);
+  if (files.length > 0) {
+    const shown = files.slice(0, MAX_LISTED_FILES).join("、");
+    const more = files.length > MAX_LISTED_FILES ? ` 等共 ${files.length} 个文件` : "";
+    const scope = input.recentDelta ? "自上次派发后" : "最近";
+    sections.push(`【父会话${scope}改动过的文件（仅作定位参考，可能不含命令行里的改动）】\n${shown}${more}`);
+  }
+  sections.push(formatBlock(input.selection), `【用户的指令】\n${input.instruction.trim()}`);
   return sections.join("\n\n");
 }

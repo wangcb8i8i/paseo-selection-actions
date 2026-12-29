@@ -29,6 +29,11 @@ export function formatBlock(source: BlockSource): string {
   return [`<chat-selection${from}>`, ...body, "</chat-selection>"].join("\n");
 }
 
+/** Escapes `&`, `<` and `>` so text cannot open or close an envelope tag. */
+export function escapeEnvelopeText(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export function normalize(text: string): string {
   return text
     .replace(/\u00a0/g, " ")

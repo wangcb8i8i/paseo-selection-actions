@@ -62,7 +62,6 @@ export function installWebSelectionActions(
   const drafts = new CardDraftStore(client.rpc.bind(client));
   void drafts.load();
   let markers: Markers | null = null;
-  const dispatchChildCache = new Map<string, boolean>();
   const popover = installPopover({
     ownsChat: (agentId) => agents.has(agentId),
     targets(workspaceId): TargetInfo[] {
@@ -116,16 +115,13 @@ export function installWebSelectionActions(
       });
     },
     async isDispatchChild(agentId: string): Promise<boolean> {
-      const cached = dispatchChildCache.get(agentId);
-      if (cached !== undefined) return cached;
       const result = await client.rpc(dispatchParentRpc, { childAgentId: agentId });
-      const isChild = result.parentAgentId !== null;
-      dispatchChildCache.set(agentId, isChild);
-      return isChild;
+      return result.parentAgentId !== null;
     },
-    async handoff(passage: Passage, childAgentId: string) {
+    async handoff(passage: Passage, childAgentId: string, comment: string) {
       await client.rpc(handoffRpc, {
         childAgentId,
+        comment,
         selection: {
           ...selectionFieldsOf(passage),
           label: anchorLabel(passage.anchor),

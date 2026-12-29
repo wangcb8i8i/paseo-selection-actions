@@ -180,6 +180,7 @@ const EMPTY_DRAFT: CardDraft = {
   note: "",
   prompt: "",
   dispatch: "",
+  feedback: "",
   instructionId: null,
   candidates: [],
 };

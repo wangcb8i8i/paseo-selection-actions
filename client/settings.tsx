@@ -302,7 +302,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="Dispatch"
-        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。完成或等待授权时发通知；派发出来的子会话里选中文字会多一个「Handoff」，把选区块直接发给父会话。"
+        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。完成或等待授权时发通知；派发出来的子会话里选中文字会多一个「Feedback」，可以补充一句后把选区块发给父会话。"
       >
         <SettingsCard>
           {values.dispatchPresets.length === 0 ? (
@@ -463,7 +463,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
               <Text style={legendLine(theme)}>{"{{指令模板}} 选定的指令模板正文"}</Text>
               <Text style={legendLine(theme)}>{"{{输出契约}} 内置的 JSON 输出契约（不可改）"}</Text>
               <Text style={legendLine(theme)}>
-                {`{{最近对话}} 最多最近 ${values.context.turns} 条 user/assistant 消息（只限轮次，每条全文）`}
+                {`{{最近对话}} 最多最近 ${values.context.turns} 条 user/assistant 消息（只限轮次，每条全文；宿主自动提示压成一行占位）`}
               </Text>
               <Text style={legendLine(theme)}>{"{{引用原文}} 引用（位置标签）：\"原文\""}</Text>
               <Text style={legendLine(theme)}>{"{{原始指令}} 卡片里写的原始要求"}</Text>
@@ -487,7 +487,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="上下文限制"
-        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化）。"
+        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。"
       >
         <SettingsCard>
           <FieldBlock

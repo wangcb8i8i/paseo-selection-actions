@@ -64,14 +64,19 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
 
   let recent = "";
   let watermark: TimelineWatermark | null = null;
+  let recentDelta = false;
+  let changedFiles: string[] = [];
   if (reused && previous?.watermark) {
     const delta = await readConversationAfter(paseo, input.parentAgentId, previous.watermark, runtime.limits);
     recent = delta.text;
     watermark = delta.watermark ?? previous.watermark;
+    recentDelta = !delta.reset;
+    changedFiles = delta.changedFiles;
   } else {
     const initial = await readRecentConversationWithWatermark(paseo, input.parentAgentId, runtime.limits);
     recent = initial.text;
     watermark = initial.watermark;
+    changedFiles = initial.changedFiles;
   }
 
   if (!child) {
@@ -93,6 +98,8 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
     instruction: input.instruction,
     recent,
     reused,
+    recentDelta,
+    changedFiles,
   });
 
   try {
@@ -103,7 +110,7 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       model,
       cwd,
       watermark,
-      lastInstruction: input.instruction,
+      lastInstruction: previous?.childAgentId === child.id ? previous.lastInstruction : "",
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -149,6 +156,11 @@ function enqueue(childAgentId: string, work: () => Promise<void>): void {
 }
 
 async function settle(job: Job): Promise<void> {
+  try {
+    await job.runtime.links.updateInstruction(job.parentAgentId, job.instruction);
+  } catch (error) {
+    console.error("[selection-actions] could not record the running dispatch instruction", error);
+  }
   let result: DispatchResult;
   try {
     result = await runJob(job);
@@ -166,18 +178,37 @@ async function runJob(job: Job): Promise<DispatchResult> {
 
   // The SDK run/waitForFinish calls settle when a turn needs attention, so a
   // permission pause is not the end of the job; keep waiting for the approval
-  // and resume watching the same turn.
-  while (outcome.status === "permission") {
-    remaining -= Date.now() - startedAt;
-    const waiting = await announcePermission(job, outcome, announced);
-    if (!(await permissionCleared(job.child, waiting))) {
-      return errorResult(job, "子 agent 在等待授权时被归档或关闭");
+  // and resume watching the same turn. A transient error signal is not the end
+  // either while the child is still running its turn.
+  for (;;) {
+    if (outcome.status === "permission") {
+      remaining -= Date.now() - startedAt;
+      const waiting = await announcePermission(job, outcome, announced);
+      if (!(await permissionCleared(job.child, waiting))) {
+        return errorResult(job, "子 agent 在等待授权时被归档或关闭");
+      }
+      if (remaining <= 0) return timeoutResult(job);
+      startedAt = Date.now();
+      outcome = await job.child.waitForFinish(remaining);
+      continue;
     }
-    if (remaining <= 0) return timeoutResult(job);
-    startedAt = Date.now();
-    outcome = await job.child.waitForFinish(remaining);
+    if (outcome.status === "error" && (await childStillRunning(job.child))) {
+      remaining -= Date.now() - startedAt;
+      if (remaining <= 0) return timeoutResult(job);
+      startedAt = Date.now();
+      await sleep(PERMISSION_POLL_MS);
+      outcome = await job.child.waitForFinish(remaining);
+      continue;
+    }
+    break;
   }
   return buildResult(job, outcome);
+}
+
+async function childStillRunning(child: AgentHandle): Promise<boolean> {
+  const fetched = await child.refresh().catch(() => null);
+  const snapshot = fetched?.agent ?? child.current();
+  return snapshot?.status === "running" || snapshot?.status === "initializing";
 }
 
 async function announcePermission(
@@ -304,6 +335,10 @@ export async function handoffToParent(
 ): Promise<void> {
   const link = await runtime.links.parentOf(input.childAgentId);
   if (!link) throw new Error("当前会话不是 Dispatch 子会话，无法交给父会话");
-  const text = formatHandoffPrompt({ selection: input.selection, instruction: link.lastInstruction });
-  await runtime.paseo.agents.ref(link.parentAgentId).send(text);
+  const text = formatHandoffPrompt({
+    selection: input.selection,
+    instruction: link.lastInstruction,
+    comment: input.comment,
+  });
+  await runtime.paseo.agents.ref(link.parentAgentId).send(text, { activeTurnBehavior: "queue" });
 }
