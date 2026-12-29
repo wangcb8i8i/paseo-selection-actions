@@ -90,16 +90,16 @@ function escapeSelection(selection: DispatchSelection): DispatchSelection {
 }
 
 const MAX_LISTED_FILES = 12;
+const DISPATCH_RECENT_HEADING =
+  "【父会话对话摘录（仅用于理解上下文，不要复述；可能与你之前收到的内容重复，也可能不全或不是最新）】";
+const DISPATCH_FILES_HEADING = "【父会话改动过的文件（仅作定位参考，可能不全，也可能不含命令行里的改动）】";
 
 export function formatDispatchPrompt(input: {
   selection: DispatchSelection;
   instruction: string;
   recent: string;
   reused?: boolean;
-  recentDelta?: boolean;
   changedFiles?: string[];
-  anchored?: boolean;
-  resynced?: boolean;
 }): string {
   const sections: string[] = [];
   if (input.reused) {
@@ -108,21 +108,13 @@ export function formatDispatchPrompt(input: {
   sections.push("用户在会话里选中了一段内容，并给你派了这个任务。");
   const recent = input.recent.trim();
   if (recent) {
-    const heading = input.recentDelta
-      ? "【父会话自上次派发后新增的对话（仅用于理解上下文，不要复述）】"
-      : input.resynced
-        ? "【父会话最近对话（重新同步，可能包含之前已发过的内容；仅用于理解上下文，不要复述）】"
-        : input.anchored
-          ? "【父会话截至选区所在消息的最近对话（仅用于理解上下文，不要复述）】"
-          : "【父会话最近对话（仅用于理解上下文，不要复述）】";
-    sections.push(`${heading}\n${recent}`);
+    sections.push(`${DISPATCH_RECENT_HEADING}\n${recent}`);
   }
   const files = (input.changedFiles ?? []).filter((file) => file.trim().length > 0);
   if (files.length > 0) {
     const shown = files.slice(0, MAX_LISTED_FILES).join("、");
     const more = files.length > MAX_LISTED_FILES ? ` 等共 ${files.length} 个文件` : "";
-    const scope = input.recentDelta ? "自上次派发后" : "最近";
-    sections.push(`【父会话${scope}改动过的文件（仅作定位参考，可能不含命令行里的改动）】\n${shown}${more}`);
+    sections.push(`${DISPATCH_FILES_HEADING}\n${shown}${more}`);
   }
   sections.push(formatBlock(input.selection), `【用户的指令】\n${input.instruction.trim()}`);
   return sections.join("\n\n");

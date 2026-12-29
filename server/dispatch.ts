@@ -89,7 +89,7 @@ async function startDispatchLocked(input: DispatchInput, runtime: DispatchRuntim
     await runtime.links.register({
       parentAgentId: input.parentAgentId,
       childAgentId: child.id,
-      provider,
+      provider: snapshot.provider,
       model,
       cwd,
     });
@@ -132,10 +132,7 @@ export async function previewDispatchTokens(
     instruction: input.instruction,
     recent: background.recent,
     reused,
-    recentDelta: background.recentDelta,
     changedFiles: background.changedFiles,
-    anchored: background.anchored,
-    resynced: reused && !background.recentDelta,
   });
   return estimateTokens(prompt);
 }
@@ -164,9 +161,7 @@ async function resolveTarget(
 interface Background {
   recent: string;
   watermark: TimelineWatermark | null;
-  recentDelta: boolean;
   changedFiles: string[];
-  anchored: boolean;
 }
 
 async function readBackground(
@@ -181,18 +176,14 @@ async function readBackground(
     return {
       recent: delta.text,
       watermark: delta.watermark ?? cursor,
-      recentDelta: !delta.reset,
       changedFiles: delta.changedFiles,
-      anchored: false,
     };
   }
   const initial = await readRecentConversationWithWatermark(paseo, parentAgentId, limits, anchorId);
   return {
     recent: initial.text,
     watermark: initial.watermark,
-    recentDelta: false,
     changedFiles: initial.changedFiles,
-    anchored: initial.anchored,
   };
 }
 
@@ -217,10 +208,7 @@ async function buildPrompt(job: Job): Promise<BuiltPrompt> {
     instruction: job.instruction,
     recent: background.recent,
     reused,
-    recentDelta: background.recentDelta,
     changedFiles: background.changedFiles,
-    anchored: background.anchored,
-    resynced: reused && !background.recentDelta,
   });
   return {
     text,
