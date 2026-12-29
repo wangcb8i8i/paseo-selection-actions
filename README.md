@@ -6,23 +6,13 @@ See [OVERVIEW.md](./OVERVIEW.md) for what it does, the settings it adds, and the
 
 ## Install
 
-Two ways to get it: from the npm package, or from the Git repository / a local checkout.
-
-### From npm
-
-```sh
-paseo plugin install npm:selection-actions
-```
-
-Update with `paseo plugin update selection-actions`.
-
-### From Git or a local checkout
+Install from the Git repository, or from a local checkout.
 
 ```sh
 paseo plugin install git:wangcb8i8i/paseo-selection-actions
 ```
 
-A full URL works too (`paseo plugin install https://github.com/wangcb8i8i/paseo-selection-actions.git`), and `--ref <branch|tag|commit>` picks what to check out. Use this to follow `main` before a version is on npm.
+A full URL works too (`paseo plugin install https://github.com/wangcb8i8i/paseo-selection-actions.git`), and `--ref <branch|tag|commit>` picks what to check out. Use `--ref main` to follow the latest commits before a tag is cut.
 
 To work on the plugin itself:
 
