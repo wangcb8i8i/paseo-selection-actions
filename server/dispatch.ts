@@ -16,6 +16,7 @@ import type { ContextLimits } from "../shared/settings";
 import { estimateTokens } from "../shared/token";
 import {
   readConversationAfter,
+  readDispatchInstructionAt,
   readRecentConversationWithWatermark,
   type TimelineWatermark,
 } from "./context";
@@ -39,16 +40,36 @@ interface Job {
   instruction: string;
   selection: DispatchSelection;
   prompt: string;
+  watermark: TimelineWatermark | null;
   runtime: DispatchRuntime;
 }
 
 const queues = new Map<string, Promise<void>>();
+const parentLocks = new Map<string, Promise<void>>();
 const PERMISSION_POLL_MS = 1000;
 
-export async function startDispatch(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
+export function startDispatch(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
+  return withParentLock(input.parentAgentId, () => startDispatchLocked(input, runtime));
+}
+
+function withParentLock<Result>(parentAgentId: string, work: () => Promise<Result>): Promise<Result> {
+  const previous = parentLocks.get(parentAgentId) ?? Promise.resolve();
+  const next = previous.then(work, work);
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  parentLocks.set(parentAgentId, settled);
+  void settled.then(() => {
+    if (parentLocks.get(parentAgentId) === settled) parentLocks.delete(parentAgentId);
+  });
+  return next;
+}
+
+async function startDispatchLocked(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
   const { paseo } = runtime;
   const prepared = await prepareDispatch(input.parentAgentId, runtime, anchorMessageId(input.selection.anchor));
-  const { snapshot, model, provider, cwd, previous, reused, recent, watermark, recentDelta, changedFiles, anchored } = prepared;
+  const { snapshot, model, provider, cwd, previous, reused, recent, watermark, recentDelta, changedFiles, anchored, resynced } = prepared;
   let child = prepared.child;
   if (!child) {
     child = await paseo.agents.create({
@@ -71,8 +92,10 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
     recentDelta,
     changedFiles,
     anchored,
+    resynced,
   });
 
+  const sameChild = previous?.childAgentId === child.id;
   try {
     await runtime.links.set({
       parentAgentId: input.parentAgentId,
@@ -80,8 +103,9 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       provider: snapshot.provider,
       model,
       cwd,
-      watermark,
-      lastInstruction: previous?.childAgentId === child.id ? previous.lastInstruction : "",
+      watermark: sameChild ? previous?.watermark ?? null : null,
+      pendingWatermark: watermark,
+      lastInstruction: sameChild ? previous?.lastInstruction ?? "" : "",
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -98,6 +122,7 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       instruction: input.instruction,
       selection: input.selection,
       prompt,
+      watermark,
       runtime,
     }),
   );
@@ -117,6 +142,7 @@ export async function previewDispatchTokens(
     recentDelta: prepared.recentDelta,
     changedFiles: prepared.changedFiles,
     anchored: prepared.anchored,
+    resynced: prepared.resynced,
   });
   return estimateTokens(prompt);
 }
@@ -148,10 +174,11 @@ async function prepareDispatch(
   let recentDelta = false;
   let changedFiles: string[] = [];
   let anchored = false;
-  if (reused && previous?.watermark) {
-    const delta = await readConversationAfter(paseo, parentAgentId, previous.watermark, runtime.limits);
+  const cursor = previous?.pendingWatermark ?? previous?.watermark ?? null;
+  if (reused && cursor) {
+    const delta = await readConversationAfter(paseo, parentAgentId, cursor, runtime.limits);
     recent = delta.text;
-    watermark = delta.watermark ?? previous.watermark;
+    watermark = delta.watermark ?? cursor;
     recentDelta = !delta.reset;
     changedFiles = delta.changedFiles;
   } else {
@@ -161,8 +188,9 @@ async function prepareDispatch(
     changedFiles = initial.changedFiles;
     anchored = initial.anchored;
   }
+  const resynced = reused && !recentDelta;
 
-  return { snapshot, model, provider, cwd, previous, child, reused, recent, watermark, recentDelta, changedFiles, anchored };
+  return { snapshot, model, provider, cwd, previous, child, reused, recent, watermark, recentDelta, changedFiles, anchored, resynced };
 }
 
 async function liveChild(paseo: Paseo, childAgentId: string): Promise<AgentHandle | null> {
@@ -189,9 +217,9 @@ function enqueue(childAgentId: string, work: () => Promise<void>): void {
 
 async function settle(job: Job): Promise<void> {
   try {
-    await job.runtime.links.updateInstruction(job.parentAgentId, job.instruction);
+    await job.runtime.links.commit(job.parentAgentId, job.watermark, job.instruction);
   } catch (error) {
-    console.error("[selection-actions] could not record the running dispatch instruction", error);
+    console.error("[selection-actions] could not commit the dispatch watermark", error);
   }
   let result: DispatchResult;
   try {
@@ -343,9 +371,12 @@ export async function handoffToParent(
 ): Promise<void> {
   const link = await runtime.links.parentOf(input.childAgentId);
   if (!link) throw new Error("当前会话不是 Dispatch 子会话，无法交给父会话");
+  const task =
+    (await readDispatchInstructionAt(runtime.paseo, input.childAgentId, anchorMessageId(input.selection.anchor))) ??
+    link.lastInstruction;
   const text = formatHandoffPrompt({
     selection: input.selection,
-    instruction: link.lastInstruction,
+    instruction: task,
     comment: input.comment,
   });
   await runtime.paseo.agents.ref(link.parentAgentId).send(text, { activeTurnBehavior: "queue" });

@@ -15,6 +15,7 @@ export const dispatchLinkSchema = z.object({
   model: z.string().min(1),
   cwd: z.string().min(1),
   watermark: watermarkSchema.nullable(),
+  pendingWatermark: watermarkSchema.nullable().default(null),
   lastInstruction: z.string().default(""),
   updatedAt: z.string(),
 });
@@ -40,10 +41,20 @@ export class DispatchLinkStore {
     return null;
   }
 
-  updateInstruction(parentAgentId: string, instruction: string): Promise<void> {
+  /** Advances the delivered watermark once the queued prompt is handed to the child. */
+  commit(parentAgentId: string, watermark: z.infer<typeof watermarkSchema> | null, instruction: string): Promise<void> {
     return this.mutate((all) => {
       const link = all.get(parentAgentId);
-      if (link) all.set(parentAgentId, { ...link, lastInstruction: instruction });
+      if (!link) return;
+      const pending = link.pendingWatermark;
+      const pendingIsThis = watermark !== null && sameWatermark(pending, watermark);
+      all.set(parentAgentId, {
+        ...link,
+        watermark: watermark ?? link.watermark,
+        pendingWatermark: pendingIsThis ? null : pending,
+        lastInstruction: instruction,
+        updatedAt: new Date().toISOString(),
+      });
     });
   }
 
@@ -72,6 +83,13 @@ export class DispatchLinkStore {
   }
 }
 
+function sameWatermark(
+  left: { epoch: string; seq: number } | null,
+  right: { epoch: string; seq: number },
+): boolean {
+  return left !== null && left.epoch === right.epoch && left.seq === right.seq;
+}
+
 async function readAll(): Promise<Map<string, DispatchLink>> {
   let raw: string;
   try {
@@ -81,7 +99,8 @@ async function readAll(): Promise<Map<string, DispatchLink>> {
     throw error;
   }
   const parsed = fileSchema.parse(JSON.parse(raw));
-  return new Map(parsed.links.map((link) => [link.parentAgentId, link]));
+  // Plugins restart without their in-memory job queue, so an uncommitted watermark has no job behind it.
+  return new Map(parsed.links.map((link) => [link.parentAgentId, { ...link, pendingWatermark: null }]));
 }
 
 async function persist(all: Map<string, DispatchLink>): Promise<void> {

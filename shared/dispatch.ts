@@ -99,6 +99,7 @@ export function formatDispatchPrompt(input: {
   recentDelta?: boolean;
   changedFiles?: string[];
   anchored?: boolean;
+  resynced?: boolean;
 }): string {
   const sections: string[] = [];
   if (input.reused) {
@@ -109,9 +110,11 @@ export function formatDispatchPrompt(input: {
   if (recent) {
     const heading = input.recentDelta
       ? "【父会话自上次派发后新增的对话（仅用于理解上下文，不要复述）】"
-      : input.anchored
-        ? "【父会话截至选区所在消息的最近对话（仅用于理解上下文，不要复述）】"
-        : "【父会话最近对话（仅用于理解上下文，不要复述）】";
+      : input.resynced
+        ? "【父会话最近对话（重新同步，可能包含之前已发过的内容；仅用于理解上下文，不要复述）】"
+        : input.anchored
+          ? "【父会话截至选区所在消息的最近对话（仅用于理解上下文，不要复述）】"
+          : "【父会话最近对话（仅用于理解上下文，不要复述）】";
     sections.push(`${heading}\n${recent}`);
   }
   const files = (input.changedFiles ?? []).filter((file) => file.trim().length > 0);
