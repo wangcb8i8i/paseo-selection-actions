@@ -19,9 +19,16 @@ export const fileAnchorSchema = z.object({
   lineEnd: z.number().int().positive().nullable(),
 });
 
+export const selectionAnchorSchema = z.union([chatAnchorSchema, fileAnchorSchema]);
+
 export type ChatAnchor = z.infer<typeof chatAnchorSchema>;
 export type FileAnchor = z.infer<typeof fileAnchorSchema>;
 export type SelectionAnchor = ChatAnchor | FileAnchor;
+
+/** The chat message a selection sits in; null for a file selection. */
+export function anchorMessageId(anchor: SelectionAnchor | null | undefined): string | null {
+  return anchor?.kind === "chat" ? anchor.messageId : null;
+}
 
 export const selectionFieldsSchema = z.object({
   /** The selection as Markdown when the host could serialize it, rendered text otherwise. */
@@ -30,7 +37,7 @@ export const selectionFieldsSchema = z.object({
   code: z.object({ language: z.string().nullable() }).nullable(),
   /** The selection's rendered text; finds the passage again to place its marker. */
   anchorText: z.string(),
-  anchor: z.union([chatAnchorSchema, fileAnchorSchema]).nullable(),
+  anchor: selectionAnchorSchema.nullable(),
 });
 export type SelectionFields = z.infer<typeof selectionFieldsSchema>;
 

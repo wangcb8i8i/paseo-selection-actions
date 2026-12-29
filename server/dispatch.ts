@@ -11,6 +11,7 @@ import {
   type HandoffInput,
 } from "../shared/dispatch";
 import { excerpt } from "../shared/format";
+import { anchorMessageId } from "../shared/selection";
 import type { ContextLimits } from "../shared/settings";
 import { estimateTokens } from "../shared/token";
 import {
@@ -46,8 +47,8 @@ const PERMISSION_POLL_MS = 1000;
 
 export async function startDispatch(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
   const { paseo } = runtime;
-  const prepared = await prepareDispatch(input.parentAgentId, runtime);
-  const { snapshot, model, provider, cwd, previous, reused, recent, watermark, recentDelta, changedFiles } = prepared;
+  const prepared = await prepareDispatch(input.parentAgentId, runtime, anchorMessageId(input.selection.anchor));
+  const { snapshot, model, provider, cwd, previous, reused, recent, watermark, recentDelta, changedFiles, anchored } = prepared;
   let child = prepared.child;
   if (!child) {
     child = await paseo.agents.create({
@@ -69,6 +70,7 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
     reused,
     recentDelta,
     changedFiles,
+    anchored,
   });
 
   try {
@@ -106,7 +108,7 @@ export async function previewDispatchTokens(
   input: DispatchInput,
   runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
 ): Promise<number> {
-  const prepared = await prepareDispatch(input.parentAgentId, runtime);
+  const prepared = await prepareDispatch(input.parentAgentId, runtime, anchorMessageId(input.selection.anchor));
   const prompt = formatDispatchPrompt({
     selection: input.selection,
     instruction: input.instruction,
@@ -114,11 +116,16 @@ export async function previewDispatchTokens(
     reused: prepared.reused,
     recentDelta: prepared.recentDelta,
     changedFiles: prepared.changedFiles,
+    anchored: prepared.anchored,
   });
   return estimateTokens(prompt);
 }
 
-async function prepareDispatch(parentAgentId: string, runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">) {
+async function prepareDispatch(
+  parentAgentId: string,
+  runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
+  anchorId: string | null,
+) {
   const { paseo } = runtime;
   const parent = paseo.agents.ref(parentAgentId);
   const snapshot = parent.current() ?? (await parent.refresh())?.agent ?? null;
@@ -140,6 +147,7 @@ async function prepareDispatch(parentAgentId: string, runtime: Pick<DispatchRunt
   let watermark: TimelineWatermark | null = null;
   let recentDelta = false;
   let changedFiles: string[] = [];
+  let anchored = false;
   if (reused && previous?.watermark) {
     const delta = await readConversationAfter(paseo, parentAgentId, previous.watermark, runtime.limits);
     recent = delta.text;
@@ -147,13 +155,14 @@ async function prepareDispatch(parentAgentId: string, runtime: Pick<DispatchRunt
     recentDelta = !delta.reset;
     changedFiles = delta.changedFiles;
   } else {
-    const initial = await readRecentConversationWithWatermark(paseo, parentAgentId, runtime.limits);
+    const initial = await readRecentConversationWithWatermark(paseo, parentAgentId, runtime.limits, anchorId);
     recent = initial.text;
     watermark = initial.watermark;
     changedFiles = initial.changedFiles;
+    anchored = initial.anchored;
   }
 
-  return { snapshot, model, provider, cwd, previous, child, reused, recent, watermark, recentDelta, changedFiles };
+  return { snapshot, model, provider, cwd, previous, child, reused, recent, watermark, recentDelta, changedFiles, anchored };
 }
 
 async function liveChild(paseo: Paseo, childAgentId: string): Promise<AgentHandle | null> {

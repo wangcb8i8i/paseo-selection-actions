@@ -2,6 +2,7 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { pickInstruction, selectionSettings, type SettingsValues } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
 import { contextPreviewRpc } from "./shared/preview";
+import { anchorMessageId } from "./shared/selection";
 import { testEndpointRpc } from "./shared/endpoint";
 import { dispatchParentRpc, dispatchRpc, handoffRpc } from "./shared/dispatch";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
@@ -22,7 +23,12 @@ export default function contribute(server: PluginServerContext) {
     paseo: PluginHandlerContext["paseo"],
     input: GeneratePromptInput,
   ) => {
-    const recent = await readRecentConversation(paseo, input.agentId, values.context);
+    const recent = await readRecentConversation(
+      paseo,
+      input.agentId,
+      values.context,
+      anchorMessageId(input.selection.anchor),
+    );
     return buildMessages({
       template: pickInstruction(values, input.instructionId),
       endpoint: values.endpoint,

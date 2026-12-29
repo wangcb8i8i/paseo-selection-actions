@@ -1,6 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { collapseBlankLinesOutsideFences } from "./text";
+import { selectionAnchorSchema } from "./selection";
 
 export const generatePromptRpc = defineRpc({
   name: "selection-actions.generate-prompt",
@@ -9,7 +10,11 @@ export const generatePromptRpc = defineRpc({
     instructionId: z.string().nullable(),
     /** What the user typed: the rough instruction to be rewritten into a prompt. */
     instruction: z.string().min(1),
-    selection: z.object({ quote: z.string().min(1), label: z.string().nullable() }),
+    selection: z.object({
+      quote: z.string().min(1),
+      label: z.string().nullable(),
+      anchor: selectionAnchorSchema.nullable().optional(),
+    }),
   }),
   output: z.object({ prompt: z.string().min(1), tokens: z.number().int().nonnegative() }),
 });

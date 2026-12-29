@@ -14,6 +14,8 @@ export interface ContextMessage {
   role: "user" | "assistant";
   text: string;
   images: ContextImage[];
+  messageId: string | null;
+  clientMessageId: string | null;
   /** Non-message timeline entries between the previous message and this one. */
   skippedBefore: number;
   /** Files edited or written after this message and before the next one. */
@@ -28,6 +30,7 @@ interface PreparedMessage {
 
 const PAGE_LIMIT = 60;
 const MAX_PAGES = 5;
+const MAX_ANCHOR_PAGES = 12;
 const MAX_URL_CHARS = 120;
 const EMPTY_MESSAGE = "[空消息]";
 const OLDER_OMITTED = "[更早的消息已省略]";
@@ -39,9 +42,18 @@ const DATA_URL = /data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)?((?:;[a-zA-Z0-9.+-]+(?
 const MD_IMAGE = /!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
 const HTML_IMG = /<img\b[^>]*>/gi;
 
-/** Reads the receiving chat's recent messages, normalized to a bounded text envelope. */
-export async function readRecentConversation(paseo: Paseo, agentId: string, limits: ContextLimits): Promise<string> {
-  return (await readRecentConversationWithWatermark(paseo, agentId, limits)).text;
+/**
+ * Reads the receiving chat's messages, normalized to a bounded text envelope.
+ * With a message anchor the window ends at that message; without one it ends
+ * at the newest message.
+ */
+export async function readRecentConversation(
+  paseo: Paseo,
+  agentId: string,
+  limits: ContextLimits,
+  anchorMessageId: string | null = null,
+): Promise<string> {
+  return (await readRecentConversationWithWatermark(paseo, agentId, limits, anchorMessageId)).text;
 }
 
 export interface TimelineWatermark {
@@ -53,6 +65,8 @@ export interface RecentConversation {
   text: string;
   watermark: TimelineWatermark | null;
   changedFiles: string[];
+  /** True when the window ends at the anchored message rather than the newest one. */
+  anchored: boolean;
 }
 
 export interface RecentConversationDelta extends RecentConversation {
@@ -60,20 +74,26 @@ export interface RecentConversationDelta extends RecentConversation {
   reset: boolean;
 }
 
-/** Reads the receiving chat's recent messages and the timeline position up to which they were seen. */
+/**
+ * Reads the receiving chat's messages and the timeline position up to which they were seen.
+ * With a message anchor the window starts from that message and walks back.
+ */
 export async function readRecentConversationWithWatermark(
   paseo: Paseo,
   agentId: string,
   limits: ContextLimits,
+  anchorMessageId: string | null = null,
 ): Promise<RecentConversation> {
   try {
     const timeline = paseo.agents.ref(agentId).timeline;
+    const cwd = paseo.agents.ref(agentId).current()?.cwd ?? "";
     const first = await timeline.refetch({ direction: "tail", limit: PAGE_LIMIT, projection: "projected" });
     const chunks: Array<typeof first.entries> = [first.entries];
     let oldest = first;
     let pages = 1;
-    while (pages < MAX_PAGES && countMessages(chunks) < limits.turns) {
-      if (!oldest.hasOlder || !oldest.startCursor) break;
+    const maxPages = anchorMessageId ? MAX_ANCHOR_PAGES : MAX_PAGES;
+    while (pages < maxPages && oldest.hasOlder && oldest.startCursor) {
+      if (windowReady(chunks, cwd, limits, anchorMessageId)) break;
       try {
         const older = await timeline.refetch({
           direction: "before",
@@ -88,13 +108,38 @@ export async function readRecentConversationWithWatermark(
         break;
       }
     }
-    const cwd = paseo.agents.ref(agentId).current()?.cwd ?? "";
     const messages = toMessages(chunks.flat(), cwd);
-    const text = composeRecentConversation(messages, oldest.hasOlder, limits, sessionRunning(paseo, agentId));
-    return { text, watermark: watermarkOf(first), changedFiles: changedFilesOf(messages, limits) };
+    const anchored = anchorIndex(messages, anchorMessageId);
+    const visible = anchored >= 0 ? messages.slice(0, anchored + 1) : messages;
+    const text = composeRecentConversation(visible, oldest.hasOlder, limits, sessionRunning(paseo, agentId));
+    return {
+      text,
+      watermark: watermarkOf(first),
+      changedFiles: changedFilesOf(visible, limits),
+      anchored: anchored >= 0,
+    };
   } catch {
-    return { text: "", watermark: null, changedFiles: [] };
+    return { text: "", watermark: null, changedFiles: [], anchored: false };
   }
+}
+
+function windowReady(
+  chunks: ReadonlyArray<ReadonlyArray<Entry>>,
+  cwd: string,
+  limits: ContextLimits,
+  anchorMessageId: string | null,
+): boolean {
+  if (!anchorMessageId) return countMessages(chunks) >= limits.turns;
+  const messages = toMessages(chunks.flat(), cwd);
+  const index = anchorIndex(messages, anchorMessageId);
+  return index >= 0 && index + 1 >= limits.turns;
+}
+
+function anchorIndex(messages: readonly ContextMessage[], anchorMessageId: string | null): number {
+  if (!anchorMessageId) return -1;
+  return messages.findIndex(
+    (message) => message.messageId === anchorMessageId || message.clientMessageId === anchorMessageId,
+  );
 }
 
 /** Reads only the messages added after `watermark`; resets to the recent window when the cursor is stale. */
@@ -133,9 +178,15 @@ export async function readConversationAfter(
     const cwd = paseo.agents.ref(agentId).current()?.cwd ?? "";
     const messages = toMessages(chunks.flat(), cwd);
     const text = composeRecentConversation(messages, false, limits, sessionRunning(paseo, agentId));
-    return { text, watermark: watermarkOf(newest) ?? watermark, reset: false, changedFiles: changedFilesOf(messages, limits) };
+    return {
+      text,
+      watermark: watermarkOf(newest) ?? watermark,
+      reset: false,
+      changedFiles: changedFilesOf(messages, limits),
+      anchored: false,
+    };
   } catch {
-    return { text: "", watermark, reset: false, changedFiles: [] };
+    return { text: "", watermark, reset: false, changedFiles: [], anchored: false };
   }
 }
 
@@ -162,6 +213,8 @@ type Entry = {
   item: {
     type: string;
     text?: string;
+    messageId?: string;
+    clientMessageId?: string;
     images?: ReadonlyArray<{ fileName?: string; mimeType?: string; size?: number }>;
     detail?: unknown;
   };
@@ -193,6 +246,9 @@ function toMessages(entries: ReadonlyArray<Entry>, cwd: string): ContextMessage[
       role: item.type === "user_message" ? "user" : "assistant",
       text: typeof item.text === "string" ? item.text : "",
       images,
+      messageId: typeof item.messageId === "string" && item.messageId ? item.messageId : null,
+      clientMessageId:
+        typeof item.clientMessageId === "string" && item.clientMessageId ? item.clientMessageId : null,
       skippedBefore: skipped,
       changedFiles: [],
     };

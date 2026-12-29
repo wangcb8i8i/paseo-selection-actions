@@ -135,7 +135,7 @@ export function installWebSelectionActions(
           agentId: targetAgentId,
           instructionId,
           instruction: rawInstruction,
-          selection: { quote: passage.quote, label: anchorLabel(passage.anchor) },
+          selection: { quote: passage.quote, label: anchorLabel(passage.anchor), anchor: passage.anchor },
         });
         return result;
       }),

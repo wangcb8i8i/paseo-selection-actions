@@ -463,7 +463,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
               <Text style={legendLine(theme)}>{"{{指令模板}} 选定的指令模板正文"}</Text>
               <Text style={legendLine(theme)}>{"{{输出契约}} 内置的 JSON 输出契约（不可改）"}</Text>
               <Text style={legendLine(theme)}>
-                {`{{最近对话}} 最多最近 ${values.context.turns} 条 user/assistant 消息（只限轮次，每条全文；宿主自动提示压成一行占位）`}
+                {`{{最近对话}} 最多 ${values.context.turns} 条 user/assistant 消息（聊天选区从选区所在消息往前数，文件选区取最新 ${values.context.turns} 条；只限条数，每条全文；宿主自动提示压成一行占位）`}
               </Text>
               <Text style={legendLine(theme)}>{"{{引用原文}} 引用（位置标签）：\"原文\""}</Text>
               <Text style={legendLine(theme)}>{"{{原始指令}} 卡片里写的原始要求"}</Text>
@@ -487,7 +487,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="上下文限制"
-        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Dispatch 卡片会显示本次发送的估算大小（≈ N token；Draft 是发给模型的整份请求，Dispatch 是发给子 agent 的 prompt；CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
+        info="「最近对话」只按条数取：选中聊天里的文字时，从选区所在消息开始往前数最多若干条 user/assistant 消息（该消息本身算第一条）；选中文件里的文字没有对应消息，就取接收会话最新的若干条。每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Dispatch 卡片会显示本次发送的估算大小（≈ N token；Draft 是发给模型的整份请求，Dispatch 是发给子 agent 的 prompt；CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
       >
         <SettingsCard>
           <FieldBlock
