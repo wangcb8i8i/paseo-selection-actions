@@ -11,25 +11,11 @@ import { sendQueued } from "./actions";
 import type { AgentDirectory } from "./agents";
 import { anchorLabel, formatBlock, formatQuickReply, paragraphAfter } from "./format";
 import { CardDraftStore, type AnnotationStore } from "./store";
-import {
-  currentServerId,
-  composerAround,
-  composerForAgent,
-  insertIntoComposer,
-  isVisible,
-  isWebDom,
-  openAgentTab,
-  watchAgentTabFocus,
-  web,
-  type DomTextArea,
-} from "./web/dom";
+import { composerAround, isWebDom, watchAgentTabFocus, web } from "./web/dom";
 import { installMarkers, type Markers } from "./web/markers";
 import { installPopover, type Passage, type TargetInfo } from "./web/popover";
 import { installSendHook } from "./web/send-hook";
 import { installPageStyle } from "./web/theme";
-
-/** How long a newly opened chat may take to show its composer. */
-const COMPOSER_WAIT_MS = 4000;
 
 type Rpc = PluginClientContext["rpc"];
 
@@ -156,14 +142,11 @@ export function installWebSelectionActions(
     releaseGeneration: (cardKey) => store.releaseGeneration(cardKey),
     onStoreChange: (listener) => store.subscribe(listener),
     async fillComposer(_passage: Passage, targetAgentId: string, text: string) {
-      const input = await composerOf(targetAgentId);
-      if (!input) throw new Error("找不到这个会话的输入框，可能它已被关闭");
-      const block = paragraphAfter(input.value, text.trim());
-      if (!insertIntoComposer(input, input.value.length, block)) {
-        throw new Error("没能把生成的 prompt 写进输入框");
-      }
-      if (!isVisible(input)) revealAgentTab(targetAgentId);
-      input.focus({ preventScroll: true });
+      const composer = client.composers({ agentId: targetAgentId })[0];
+      if (!composer) throw new Error("找不到这个会话的输入框，可能它已被关闭");
+      const prompt = composer.prompt + paragraphAfter(composer.prompt, text.trim());
+      composer.setPrompt(prompt);
+      await composer.focus({ selection: { start: prompt.length, end: prompt.length } }).catch(() => undefined);
     },
     async readSettings(): Promise<SettingsValues> {
       const result = await client.rpc(settingsRpc(selectionSettings.id).read, {});
@@ -198,74 +181,9 @@ export function installWebSelectionActions(
     removePageStyle();
     stopWatchingTabs();
   };
-
-  function revealAgentTab(agentId: string): void {
-    const info = agents.info(agentId);
-    const serverId = currentServerId();
-    if (!info || !serverId) return;
-    openAgentTab({ serverId, workspaceId: info.workspaceId, agentId });
-  }
-
-  function composerOf(agentId: string): Promise<DomTextArea | null> {
-    const existing = composerForAgent(agentId);
-    if (existing) return Promise.resolve(existing);
-    revealAgentTab(agentId);
-    return new Promise((resolve) => {
-      const deadline = Date.now() + COMPOSER_WAIT_MS;
-      const attempt = () => {
-        const found = composerForAgent(agentId);
-        if (found) return resolve(found);
-        if (Date.now() < deadline) web.window.requestAnimationFrame(attempt);
-        else resolve(null);
-      };
-      web.window.requestAnimationFrame(attempt);
-    });
-  }
 }
 
 /** Shows an annotated chat passage and opens its card there; false when it is not on screen. */
 export function editAnnotationInChat(annotation: Annotation): boolean {
   return installedMarkers?.reveal(annotation, { edit: true }) ?? false;
-}
-
-/** Opens an agent's tab on the web client; false when the DOM route is unavailable. */
-export function openAgentInTab(target: { workspaceId: string; agentId: string }): boolean {
-  if (Platform.OS !== "web" || !isWebDom()) return false;
-  const serverId = currentServerId();
-  if (!serverId) return false;
-  openAgentTab({ serverId, workspaceId: target.workspaceId, agentId: target.agentId });
-  return true;
-}
-
-/** Appends a paragraph to an agent's composer as a real edit, opening its tab when needed. */
-export async function insertIntoAgentComposer(
-  target: { workspaceId: string; agentId: string },
-  text: string,
-): Promise<void> {
-  if (Platform.OS !== "web" || !isWebDom()) throw new Error("只能在桌面端把内容写进输入框");
-  let input: DomTextArea | null = composerForAgent(target.agentId);
-  if (!input) {
-    if (!openAgentInTab(target)) throw new Error("找不到这个会话的输入框，可能它已被关闭");
-    input = await waitForComposer(target.agentId);
-  }
-  if (!input) throw new Error("找不到这个会话的输入框，可能它已被关闭");
-  const block = paragraphAfter(input.value, text.trim());
-  if (!insertIntoComposer(input, input.value.length, block)) {
-    throw new Error("没能把内容写进输入框");
-  }
-  if (!isVisible(input)) openAgentInTab(target);
-  input.focus({ preventScroll: true });
-}
-
-function waitForComposer(agentId: string): Promise<DomTextArea | null> {
-  return new Promise((resolve) => {
-    const deadline = Date.now() + COMPOSER_WAIT_MS;
-    const attempt = () => {
-      const found = composerForAgent(agentId);
-      if (found) return resolve(found);
-      if (Date.now() < deadline) web.window.requestAnimationFrame(attempt);
-      else resolve(null);
-    };
-    web.window.requestAnimationFrame(attempt);
-  });
 }

@@ -49,8 +49,6 @@ const CODE_SPAN = '[data-paseo-markdown-tag="code"]';
 const CODE_LANGUAGE_ATTRIBUTE = "data-paseo-markdown-language";
 /** Monospace surfaces such as tool output. */
 const CODE_SURFACE = "[data-pmono]";
-/** The app opens an agent's tab when a web notification is clicked. */
-const OPEN_AGENT_EVENT = "paseo:web-notification-click";
 /** Where the app keeps Settings; the legacy key predates the current one. */
 const APP_SETTINGS_KEYS = ["@paseo:app-settings", "@paseo:settings"];
 
@@ -219,7 +217,6 @@ interface Web {
   window: DomEventTarget & {
     readonly innerWidth: number;
     readonly innerHeight: number;
-    readonly location: { readonly pathname: string };
     getSelection(): DomSelection | null;
     getComputedStyle(element: DomElement): DomStyle;
     setTimeout(callback: () => void, ms: number): number;
@@ -242,7 +239,6 @@ interface Web {
     querySelectorAll(selector: string): ArrayLike<DomElement>;
   };
   Event: new (type: string, init?: { bubbles?: boolean }) => DomEvent;
-  CustomEvent: new (type: string, init: { cancelable?: boolean; detail: unknown }) => DomEvent;
   DataTransfer?: new () => DomDataTransfer;
   ClipboardEvent?: new (
     type: string,
@@ -402,15 +398,6 @@ export function composerAround(transcript: DomElement): DomTextArea | null {
   return input && !input.readOnly && !input.disabled ? input : null;
 }
 
-/** An agent's composer, visible or not: inactive tabs keep theirs mounted. */
-export function composerForAgent(agentId: string): DomTextArea | null {
-  for (const element of Array.from(web.document.querySelectorAll(COMPOSER))) {
-    const input = element as DomTextArea;
-    if (!input.readOnly && !input.disabled && agentIdAround(input) === agentId) return input;
-  }
-  return null;
-}
-
 /** The transcript row `element` sits in, and what kind of message it shows. */
 export function rowAnchor(element: DomElement): SelectionAnchor | null {
   const messageId = element.closest(MESSAGE_ROW)?.getAttribute(MESSAGE_ID_ATTRIBUTE);
@@ -421,15 +408,6 @@ export function rowAnchor(element: DomElement): SelectionAnchor | null {
       ? "assistant"
       : "other";
   return { kind: "chat", messageId, role };
-}
-
-/** The selected host, from the `/h/<serverId>/…` route or the visible workspace. */
-export function currentServerId(): string | null {
-  const match = /^\/h\/([^/]+)/.exec(web.window.location.pathname);
-  if (match) return decodeURIComponent(match[1]!);
-  const entry = Array.from(web.document.querySelectorAll(DECK_ENTRY)).find(isVisible);
-  const id = entry?.getAttribute("data-testid")?.slice(DECK_ENTRY_PREFIX.length);
-  return id?.split(":")[0] || null;
 }
 
 /** The workspace on screen, named in the deck entry's test id. */
@@ -471,13 +449,6 @@ export function watchAgentTabFocus(onFocus: (agentId: string) => void): () => vo
     web.window.removeEventListener("hashchange", scan);
     web.window.removeEventListener("popstate", scan);
   };
-}
-
-/** Opens and focuses an agent's tab, the way a clicked notification does. */
-export function openAgentTab(target: { serverId: string; workspaceId: string; agentId: string }): void {
-  web.window.dispatchEvent(
-    new web.CustomEvent(OPEN_AGENT_EVENT, { cancelable: true, detail: { data: target } }),
-  );
 }
 
 /** Settings → Sending → Default send, as the composer reads it. */
