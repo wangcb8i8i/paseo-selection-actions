@@ -119,6 +119,8 @@ const SELECTION_SETTLE_MS = 300;
 const COPY_CONFIRM_MS = 700;
 /** Hover dwell before the Reply card opens or closes. */
 const HOVER_MS = 100;
+/** Typing pause before re-estimating the context size. */
+const PREVIEW_DEBOUNCE_MS = 250;
 
 const POPOVER_CSS = `
 .panel { position: fixed; display: none; }
@@ -319,10 +321,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   promptField.addEventListener("input", () => {
     syncGenerateDisabled();
     persistDraft();
+    previewUsage(PREVIEW_DEBOUNCE_MS);
   });
   dispatchField.addEventListener("input", () => {
     syncDispatchDisabled();
     persistDraft();
+    previewUsage(PREVIEW_DEBOUNCE_MS);
   });
   feedbackField.addEventListener("input", () => persistDraft());
   const visibleField = (): DomTextArea => {
@@ -349,6 +353,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   let draftKey = "";
   let cardSerial = 0;
   let usageSerial = 0;
+  let usageTimer = 0;
   let hoverTimer = 0;
   let quickHover = false;
   let quickHoverRect: DomRect | null = null;
@@ -437,20 +442,42 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     usageNode.textContent = `≈ ${tokens} token`;
   };
 
-  const previewUsage = (kind: "prompt" | "dispatch", selected: Selected) => {
+  const clearUsageTimer = () => {
+    if (usageTimer === 0) return;
+    web.window.clearTimeout(usageTimer);
+    usageTimer = 0;
+  };
+
+  const forgetUsage = () => {
+    clearUsageTimer();
+    usageSerial += 1;
+    usageNode.textContent = "";
+  };
+
+  const previewUsage = (delayMs = 0) => {
+    const current = mode;
+    if (current.kind !== "prompt" && current.kind !== "dispatch") return;
+    const kind = current.kind;
+    const selected = current.selected;
     const target = resolveTarget(selected);
     if (!target) return;
+    clearUsageTimer();
     const ticket = ++usageSerial;
     const key = cardKey;
     const instruction = kind === "prompt" ? promptField.value : dispatchField.value;
     const instructionChoice = kind === "prompt" ? instructionId : null;
-    void actions
-      .previewContext(kind, selected.passage, target, instructionChoice, instruction)
-      .then((tokens) => {
-        if (mode.kind !== kind || cardKey !== key || ticket !== usageSerial) return;
-        showUsage(tokens);
-      })
-      .catch((cause: unknown) => logError("Could not estimate the context tokens", cause));
+    const send = () => {
+      usageTimer = 0;
+      void actions
+        .previewContext(kind, selected.passage, target, instructionChoice, instruction)
+        .then((tokens) => {
+          if (mode.kind !== kind || cardKey !== key || ticket !== usageSerial) return;
+          showUsage(tokens);
+        })
+        .catch((cause: unknown) => logError("Could not estimate the context tokens", cause));
+    };
+    if (delayMs > 0) usageTimer = web.window.setTimeout(send, delayMs);
+    else send();
   };
 
   const syncGenerateDisabled = () => {
@@ -502,6 +529,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     dispatchField.value = "";
     feedbackField.value = "";
     errorNode.textContent = "";
+    forgetUsage();
     panel.removeAttribute("data-mode");
     if (closing.kind === "annotation") actions.closed(closing.annotation);
   };
@@ -641,8 +669,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     cardChat = passage.source === "chat" ? passage.container : null;
     draft?.clear();
     draft?.add(selected.range);
-    usageNode.textContent = "";
-    usageSerial += 1;
+    forgetUsage();
     titleNode.textContent = kind === "annotate" ? "Note" : kind === "quick" ? "Reply" : kind === "dispatch" ? "Dispatch" : kind === "feedback" ? "Feedback" : "Draft";
     targetList.hidden = true;
     candidatesNode.innerHTML = "";
@@ -699,11 +726,11 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     if (kind === "prompt") {
       syncGenerateState();
       void fillPromptCard();
-      previewUsage("prompt", selected);
+      previewUsage();
     }
     if (kind === "dispatch") {
       void fillDispatchCard();
-      previewUsage("dispatch", selected);
+      previewUsage();
     }
   };
 
@@ -787,6 +814,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     releaseCard();
     mode = { kind: "annotation", annotation };
     draft?.clear();
+    forgetUsage();
     selectMode("annotation", reference);
     cardChat = reference;
     titleNode.textContent = "批注";
@@ -924,6 +952,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
         const result = await actions.generate(key, current.selected.passage, target, instructionId, rawInstruction);
         if (mode.kind !== "prompt" || cardKey !== key) return;
         renderCandidate(result.prompt);
+        clearUsageTimer();
         usageSerial += 1;
         showUsage(result.tokens);
         drafts.update(draftKey, { candidates: [result.prompt], prompt: promptField.value });
@@ -1002,6 +1031,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       dispatchField.value = text;
       syncDispatchDisabled();
       if (draftKey) drafts.update(draftKey, { dispatch: text });
+      previewUsage();
       dispatchField.focus({ preventScroll: true });
     },
     "dispatch-go": dispatchNow,
@@ -1033,6 +1063,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       targetList.hidden = true;
       const selected = currentSelected();
       if (selected) renderTargetRow(selected);
+      previewUsage();
       placeCard();
     },
     instruction: (pressed) => {
@@ -1041,7 +1072,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       instructionId = id;
       if (mode.kind === "prompt" && draftKey) drafts.update(draftKey, { instructionId: id });
       void actions.rememberInstruction(id).catch((error: unknown) => logError("Could not remember the instruction", error));
-      if (mode.kind === "prompt") void fillPromptCard();
+      if (mode.kind === "prompt") {
+        void fillPromptCard();
+        previewUsage();
+      }
     },
     reply: (pressed) => {
       const id = pressed.getAttribute("data-reply-id");

@@ -6,7 +6,7 @@ export const contextPreviewRpc = defineRpc({
   name: "selection-actions.context-preview",
   input: z.object({
     agentId: z.string().min(1),
-    kind: z.enum(["draft", "dispatch"]),
+    kind: z.enum(["prompt", "dispatch"]),
     instruction: z.string().default(""),
     instructionId: z.string().nullable().default(null),
     selection: dispatchSelectionSchema,

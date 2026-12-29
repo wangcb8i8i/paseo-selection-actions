@@ -14,7 +14,7 @@ export interface PromptRequest {
   recent: string;
 }
 
-type ChatMessage = { role: "system" | "user"; content: string };
+export type ChatMessage = { role: "system" | "user"; content: string };
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 20_000;
@@ -120,10 +120,11 @@ export function estimateMessagesTokens(messages: readonly ChatMessage[]): number
   return messages.reduce((total, message) => total + estimateTokens(message.content), 0);
 }
 
-export async function requestPrompt(request: PromptRequest): Promise<{ prompt: string; tokens: number }> {
-  if (!request.rawInstruction.trim()) throw new Error("先写一句你的要求，再点生成");
-  const messages = buildMessages(request);
-  const prompt = parsePrompt(await chatCompletion(request.endpoint, messages, REQUEST_TIMEOUT_MS));
+export async function requestPrompt(
+  endpoint: Endpoint,
+  messages: readonly ChatMessage[],
+): Promise<{ prompt: string; tokens: number }> {
+  const prompt = parsePrompt(await chatCompletion(endpoint, [...messages], REQUEST_TIMEOUT_MS));
   return { prompt, tokens: estimateMessagesTokens(messages) };
 }
 

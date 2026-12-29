@@ -133,7 +133,7 @@ export function installWebSelectionActions(
     previewContext: async (kind, passage, targetAgentId, instructionId, instruction) => {
       const result = await client.rpc(contextPreviewRpc, {
         agentId: targetAgentId,
-        kind: kind === "prompt" ? "draft" : "dispatch",
+        kind,
         instruction,
         instructionId,
         selection: {

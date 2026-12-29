@@ -1,5 +1,5 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { pickInstruction, selectionSettings } from "./shared/settings";
+import { pickInstruction, selectionSettings, type SettingsValues } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
 import { contextPreviewRpc } from "./shared/preview";
 import { testEndpointRpc } from "./shared/endpoint";
@@ -16,6 +16,22 @@ export default function contribute(server: PluginServerContext) {
   const store = new SelectionUnitStore();
   const links = new DispatchLinkStore();
   const settings = server.registerSettings(selectionSettings);
+
+  const draftMessages = async (
+    values: SettingsValues,
+    paseo: PluginHandlerContext["paseo"],
+    input: GeneratePromptInput,
+  ) => {
+    const recent = await readRecentConversation(paseo, input.agentId, values.context);
+    return buildMessages({
+      template: pickInstruction(values, input.instructionId),
+      endpoint: values.endpoint,
+      skeletons: values.skeletons,
+      selection: input.selection,
+      rawInstruction: input.instruction,
+      recent,
+    });
+  };
 
   server.handle(listAnnotations, async () => ({ annotations: await store.annotations() }));
   server.handle(saveAnnotations, async ({ annotations }) => {
@@ -39,17 +55,9 @@ export default function contribute(server: PluginServerContext) {
   server.handle(generatePromptRpc, async (input: GeneratePromptInput, context: PluginHandlerContext) => {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
-    const template = pickInstruction(state.values, input.instructionId);
-    const recent = await readRecentConversation(context.paseo, input.agentId, state.values.context);
-    const prompt = await requestPrompt({
-      template,
-      endpoint: state.values.endpoint,
-      skeletons: state.values.skeletons,
-      selection: input.selection,
-      rawInstruction: input.instruction,
-      recent,
-    });
-    return prompt;
+    if (!input.instruction.trim()) throw new Error("先写一句你的要求，再点生成");
+    const messages = await draftMessages(state.values, context.paseo, input);
+    return requestPrompt(state.values.endpoint, messages);
   });
   server.handle(contextPreviewRpc, async (input, context: PluginHandlerContext) => {
     const state = await settings.read();
@@ -61,15 +69,7 @@ export default function contribute(server: PluginServerContext) {
       );
       return { tokens };
     }
-    const recent = await readRecentConversation(context.paseo, input.agentId, state.values.context);
-    const messages = buildMessages({
-      template: pickInstruction(state.values, input.instructionId),
-      endpoint: state.values.endpoint,
-      skeletons: state.values.skeletons,
-      selection: { quote: input.selection.quote, label: input.selection.label },
-      rawInstruction: input.instruction,
-      recent,
-    });
+    const messages = await draftMessages(state.values, context.paseo, input);
     return { tokens: estimateMessagesTokens(messages) };
   });
   server.handle(dispatchRpc, async (input, context: PluginHandlerContext) => {

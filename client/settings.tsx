@@ -487,7 +487,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="上下文限制"
-        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Dispatch 卡片会显示本次发送的估算大小（≈ N token，CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
+        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Dispatch 卡片会显示本次发送的估算大小（≈ N token；Draft 是发给模型的整份请求，Dispatch 是发给子 agent 的 prompt；CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
       >
         <SettingsCard>
           <FieldBlock
