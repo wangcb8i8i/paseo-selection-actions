@@ -1,15 +1,16 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { pickInstruction, selectionSettings } from "./shared/settings";
 import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
+import { contextPreviewRpc } from "./shared/preview";
 import { testEndpointRpc } from "./shared/endpoint";
 import { dispatchParentRpc, dispatchRpc, handoffRpc } from "./shared/dispatch";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
 import { listDrafts, removeDraft, saveDraft } from "./shared/drafts";
 import { SelectionUnitStore } from "./server/store";
 import { DispatchLinkStore } from "./server/dispatch-store";
-import { handoffToParent, startDispatch } from "./server/dispatch";
+import { handoffToParent, previewDispatchTokens, startDispatch } from "./server/dispatch";
 import { readRecentConversation } from "./server/context";
-import { probeEndpoint, requestPrompts } from "./server/llm";
+import { buildMessages, estimateMessagesTokens, probeEndpoint, requestPrompt } from "./server/llm";
 
 export default function contribute(server: PluginServerContext) {
   const store = new SelectionUnitStore();
@@ -40,7 +41,7 @@ export default function contribute(server: PluginServerContext) {
     if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
     const template = pickInstruction(state.values, input.instructionId);
     const recent = await readRecentConversation(context.paseo, input.agentId, state.values.context);
-    const prompts = await requestPrompts({
+    const prompt = await requestPrompt({
       template,
       endpoint: state.values.endpoint,
       skeletons: state.values.skeletons,
@@ -48,7 +49,28 @@ export default function contribute(server: PluginServerContext) {
       rawInstruction: input.instruction,
       recent,
     });
-    return { prompts };
+    return prompt;
+  });
+  server.handle(contextPreviewRpc, async (input, context: PluginHandlerContext) => {
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
+    if (input.kind === "dispatch") {
+      const tokens = await previewDispatchTokens(
+        { parentAgentId: input.agentId, instruction: input.instruction, selection: input.selection },
+        { paseo: context.paseo, links, limits: state.values.context },
+      );
+      return { tokens };
+    }
+    const recent = await readRecentConversation(context.paseo, input.agentId, state.values.context);
+    const messages = buildMessages({
+      template: pickInstruction(state.values, input.instructionId),
+      endpoint: state.values.endpoint,
+      skeletons: state.values.skeletons,
+      selection: { quote: input.selection.quote, label: input.selection.label },
+      rawInstruction: input.instruction,
+      recent,
+    });
+    return { tokens: estimateMessagesTokens(messages) };
   });
   server.handle(dispatchRpc, async (input, context: PluginHandlerContext) => {
     const state = await settings.read();

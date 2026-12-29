@@ -138,13 +138,13 @@ export class AnnotationStore {
   }
 
   /** `cardKey` stays pending until `work` settles, success or failure. */
-  async generate(cardKey: string, work: () => Promise<string[]>): Promise<string[]> {
+  async generate<T>(cardKey: string, work: () => Promise<T>): Promise<T> {
     this.generation.set(cardKey, { ...this.generationOf(cardKey), pending: true });
     this.notify();
     try {
-      const prompts = await work();
+      const value = await work();
       this.settleGeneration(cardKey, { pending: false, hasCandidates: true });
-      return prompts;
+      return value;
     } catch (error) {
       this.settleGeneration(cardKey, { pending: false });
       throw error;

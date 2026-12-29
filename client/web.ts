@@ -3,6 +3,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
 import { generatePromptRpc } from "../shared/prompt";
+import { contextPreviewRpc } from "../shared/preview";
 import { dispatchParentRpc, dispatchRpc, handoffRpc } from "../shared/dispatch";
 import { selectionFieldsOf } from "../shared/selection";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
@@ -129,6 +130,19 @@ export function installWebSelectionActions(
       });
     },
     generationOf: (cardKey) => store.generationOf(cardKey),
+    previewContext: async (kind, passage, targetAgentId, instructionId, instruction) => {
+      const result = await client.rpc(contextPreviewRpc, {
+        agentId: targetAgentId,
+        kind: kind === "prompt" ? "draft" : "dispatch",
+        instruction,
+        instructionId,
+        selection: {
+          ...selectionFieldsOf(passage),
+          label: anchorLabel(passage.anchor),
+        },
+      });
+      return result.tokens;
+    },
     generate: (cardKey, passage, targetAgentId, instructionId, rawInstruction) =>
       store.generate(cardKey, async () => {
         const result = await client.rpc(generatePromptRpc, {
@@ -137,7 +151,7 @@ export function installWebSelectionActions(
           instruction: rawInstruction,
           selection: { quote: passage.quote, label: anchorLabel(passage.anchor) },
         });
-        return result.prompts;
+        return result;
       }),
     releaseGeneration: (cardKey) => store.releaseGeneration(cardKey),
     onStoreChange: (listener) => store.subscribe(listener),
@@ -146,7 +160,7 @@ export function installWebSelectionActions(
       if (!input) throw new Error("找不到这个会话的输入框，可能它已被关闭");
       const block = paragraphAfter(input.value, text.trim());
       if (!insertIntoComposer(input, input.value.length, block)) {
-        throw new Error("没能把候选写进输入框");
+        throw new Error("没能把生成的 prompt 写进输入框");
       }
       if (!isVisible(input)) revealAgentTab(targetAgentId);
       input.focus({ preventScroll: true });

@@ -3,10 +3,9 @@ import { z } from "zod";
 import { escapeEnvelopeText, excerpt, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
-export const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
 export const DISPATCH_CHILD_TITLE = "Dispatch";
 
-export const dispatchStatusSchema = z.enum(["done", "error", "timeout", "permission"]);
+export const dispatchStatusSchema = z.enum(["done", "error"]);
 export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;
 
 export const dispatchSelectionSchema = selectionFieldsSchema.extend({

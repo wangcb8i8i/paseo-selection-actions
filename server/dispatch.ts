@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { PluginHandlerContext, PluginNotifications } from "@getpaseo/plugin/server";
 import {
   DISPATCH_CHILD_TITLE,
-  DISPATCH_TIMEOUT_MS,
   formatDispatchPrompt,
   formatHandoffPrompt,
   type DispatchInput,
@@ -13,6 +12,7 @@ import {
 } from "../shared/dispatch";
 import { excerpt } from "../shared/format";
 import type { ContextLimits } from "../shared/settings";
+import { estimateTokens } from "../shared/token";
 import {
   readConversationAfter,
   readRecentConversationWithWatermark,
@@ -46,39 +46,9 @@ const PERMISSION_POLL_MS = 1000;
 
 export async function startDispatch(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
   const { paseo } = runtime;
-  const parent = paseo.agents.ref(input.parentAgentId);
-  const snapshot = parent.current() ?? (await parent.refresh())?.agent ?? null;
-  if (!snapshot) throw new Error("找不到这个会话，无法派出子 agent");
-  const model = snapshot.model?.trim();
-  if (!model) throw new Error("当前会话还没有选择模型，先在输入框选好模型再派出");
-  const provider = `${snapshot.provider}/${model}`;
-  const cwd = snapshot.cwd;
-
-  const previous = await runtime.links.get(input.parentAgentId).catch(() => null);
-  let child: AgentHandle | null = null;
-  let reused = false;
-  if (previous && previous.provider === snapshot.provider && previous.model === model && previous.cwd === cwd) {
-    child = await liveChild(paseo, previous.childAgentId);
-    reused = child !== null;
-  }
-
-  let recent = "";
-  let watermark: TimelineWatermark | null = null;
-  let recentDelta = false;
-  let changedFiles: string[] = [];
-  if (reused && previous?.watermark) {
-    const delta = await readConversationAfter(paseo, input.parentAgentId, previous.watermark, runtime.limits);
-    recent = delta.text;
-    watermark = delta.watermark ?? previous.watermark;
-    recentDelta = !delta.reset;
-    changedFiles = delta.changedFiles;
-  } else {
-    const initial = await readRecentConversationWithWatermark(paseo, input.parentAgentId, runtime.limits);
-    recent = initial.text;
-    watermark = initial.watermark;
-    changedFiles = initial.changedFiles;
-  }
-
+  const prepared = await prepareDispatch(input.parentAgentId, runtime);
+  const { snapshot, model, provider, cwd, previous, reused, recent, watermark, recentDelta, changedFiles } = prepared;
+  let child = prepared.child;
   if (!child) {
     child = await paseo.agents.create({
       parent: input.parentAgentId,
@@ -90,7 +60,6 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       cwd,
       title: DISPATCH_CHILD_TITLE,
     });
-    reused = false;
   }
 
   const prompt = formatDispatchPrompt({
@@ -133,6 +102,60 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
   return { jobId, childAgentId: childHandle.id, title: DISPATCH_CHILD_TITLE };
 }
 
+export async function previewDispatchTokens(
+  input: DispatchInput,
+  runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
+): Promise<number> {
+  const prepared = await prepareDispatch(input.parentAgentId, runtime);
+  const prompt = formatDispatchPrompt({
+    selection: input.selection,
+    instruction: input.instruction,
+    recent: prepared.recent,
+    reused: prepared.reused,
+    recentDelta: prepared.recentDelta,
+    changedFiles: prepared.changedFiles,
+  });
+  return estimateTokens(prompt);
+}
+
+async function prepareDispatch(parentAgentId: string, runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">) {
+  const { paseo } = runtime;
+  const parent = paseo.agents.ref(parentAgentId);
+  const snapshot = parent.current() ?? (await parent.refresh())?.agent ?? null;
+  if (!snapshot) throw new Error("找不到这个会话，无法派出子 agent");
+  const model = snapshot.model?.trim();
+  if (!model) throw new Error("当前会话还没有选择模型，先在输入框选好模型再派出");
+  const provider = `${snapshot.provider}/${model}`;
+  const cwd = snapshot.cwd;
+
+  const previous = await runtime.links.get(parentAgentId).catch(() => null);
+  let child: AgentHandle | null = null;
+  let reused = false;
+  if (previous && previous.provider === snapshot.provider && previous.model === model && previous.cwd === cwd) {
+    child = await liveChild(paseo, previous.childAgentId);
+    reused = child !== null;
+  }
+
+  let recent = "";
+  let watermark: TimelineWatermark | null = null;
+  let recentDelta = false;
+  let changedFiles: string[] = [];
+  if (reused && previous?.watermark) {
+    const delta = await readConversationAfter(paseo, parentAgentId, previous.watermark, runtime.limits);
+    recent = delta.text;
+    watermark = delta.watermark ?? previous.watermark;
+    recentDelta = !delta.reset;
+    changedFiles = delta.changedFiles;
+  } else {
+    const initial = await readRecentConversationWithWatermark(paseo, parentAgentId, runtime.limits);
+    recent = initial.text;
+    watermark = initial.watermark;
+    changedFiles = initial.changedFiles;
+  }
+
+  return { snapshot, model, provider, cwd, previous, child, reused, recent, watermark, recentDelta, changedFiles };
+}
+
 async function liveChild(paseo: Paseo, childAgentId: string): Promise<AgentHandle | null> {
   try {
     const handle = paseo.agents.ref(childAgentId);
@@ -171,33 +194,26 @@ async function settle(job: Job): Promise<void> {
 }
 
 async function runJob(job: Job): Promise<DispatchResult> {
-  let remaining = DISPATCH_TIMEOUT_MS;
-  let startedAt = Date.now();
-  let outcome = await job.child.run(job.prompt, { timeoutMs: remaining });
+  // The SDK default wait is 10 minutes; 0 removes that limit.
+  let outcome = await job.child.run(job.prompt, { timeoutMs: 0 });
   const announced = new Set<string>();
 
   // The SDK run/waitForFinish calls settle when a turn needs attention, so a
   // permission pause is not the end of the job; keep waiting for the approval
-  // and resume watching the same turn. A transient error signal is not the end
-  // either while the child is still running its turn.
+  // and resume watching the same turn. A transient error or timeout signal is
+  // not the end either while the child is still running its turn.
   for (;;) {
     if (outcome.status === "permission") {
-      remaining -= Date.now() - startedAt;
       const waiting = await announcePermission(job, outcome, announced);
       if (!(await permissionCleared(job.child, waiting))) {
         return errorResult(job, "子 agent 在等待授权时被归档或关闭");
       }
-      if (remaining <= 0) return timeoutResult(job);
-      startedAt = Date.now();
-      outcome = await job.child.waitForFinish(remaining);
+      outcome = await job.child.waitForFinish(0);
       continue;
     }
-    if (outcome.status === "error" && (await childStillRunning(job.child))) {
-      remaining -= Date.now() - startedAt;
-      if (remaining <= 0) return timeoutResult(job);
-      startedAt = Date.now();
+    if ((outcome.status === "error" || outcome.status === "timeout") && (await childStillRunning(job.child))) {
       await sleep(PERMISSION_POLL_MS);
-      outcome = await job.child.waitForFinish(remaining);
+      outcome = await job.child.waitForFinish(0);
       continue;
     }
     break;
@@ -282,21 +298,11 @@ function buildResult(job: Job, outcome: RunOutcome): DispatchResult {
   if (outcome.status === "idle") {
     return { ...base, status: "done", result: outcome.lastMessage?.trim() || "（子 agent 没有返回文本）" };
   }
-  if (outcome.status === "error") {
-    return {
-      ...base,
-      status: "error",
-      result: outcome.error?.trim() || outcome.lastMessage?.trim() || "子 agent 报错结束",
-    };
-  }
-  return timeoutResult(job);
-}
-
-function timeoutResult(job: Job): DispatchResult {
+  const fallback = outcome.status === "timeout" ? "子 agent 未结束，等待被中断" : "子 agent 报错结束";
   return {
-    ...baseOf(job),
-    status: "timeout",
-    result: "子 agent 超过 10 分钟仍未完成，点开它可以查看当前进度",
+    ...base,
+    status: "error",
+    result: outcome.error?.trim() || outcome.lastMessage?.trim() || fallback,
   };
 }
 
@@ -318,14 +324,7 @@ async function deliver(result: DispatchResult, runtime: DispatchRuntime): Promis
 }
 
 function notificationTitle(result: DispatchResult): string {
-  const prefix =
-    result.status === "done"
-      ? "Dispatch 完成"
-      : result.status === "error"
-        ? "Dispatch 失败"
-        : result.status === "timeout"
-          ? "Dispatch 超时"
-          : "Dispatch 等待授权";
+  const prefix = result.status === "done" ? "Dispatch 完成" : "Dispatch 失败";
   return `${prefix}：${excerpt(result.instruction, 20)}`;
 }
 

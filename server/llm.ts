@@ -1,5 +1,6 @@
 import { PROMPT_OUTPUT_CONTRACT, formatQuoteLine, renderSkeleton } from "../shared/prompt";
 import type { InstructionTemplate, Endpoint, Skeletons } from "../shared/settings";
+import { estimateTokens } from "../shared/token";
 
 export interface PromptRequest {
   template: InstructionTemplate;
@@ -55,7 +56,6 @@ export function chatCompletionsUrl(endpoint: Endpoint): URL {
 /** The two messages, with every placeholder of the user's skeletons filled in. */
 export function buildMessages(request: PromptRequest): ChatMessage[] {
   const raw = request.rawInstruction.trim();
-  if (!raw) throw new Error("先写一句你的要求，再点生成");
   const values: Record<string, string> = {
     指令模板: request.template.body.trim(),
     输出契约: PROMPT_OUTPUT_CONTRACT,
@@ -116,9 +116,15 @@ async function chatCompletion(endpoint: Endpoint, messages: ChatMessage[], timeo
   return content;
 }
 
-export async function requestPrompts(request: PromptRequest): Promise<string[]> {
+export function estimateMessagesTokens(messages: readonly ChatMessage[]): number {
+  return messages.reduce((total, message) => total + estimateTokens(message.content), 0);
+}
+
+export async function requestPrompt(request: PromptRequest): Promise<{ prompt: string; tokens: number }> {
+  if (!request.rawInstruction.trim()) throw new Error("先写一句你的要求，再点生成");
   const messages = buildMessages(request);
-  return parseCandidates(await chatCompletion(request.endpoint, messages, REQUEST_TIMEOUT_MS));
+  const prompt = parsePrompt(await chatCompletion(request.endpoint, messages, REQUEST_TIMEOUT_MS));
+  return { prompt, tokens: estimateMessagesTokens(messages) };
 }
 
 const PROBE_MESSAGES: ChatMessage[] = [
@@ -134,12 +140,11 @@ export interface EndpointProbe {
 export async function probeEndpoint(endpoint: Endpoint): Promise<EndpointProbe> {
   const startedAt = Date.now();
   const content = await chatCompletion(endpoint, PROBE_MESSAGES, PROBE_TIMEOUT_MS);
-  const [first = ""] = parseCandidates(content);
-  return { ms: Date.now() - startedAt, sample: clip(first, 80) };
+  return { ms: Date.now() - startedAt, sample: clip(parsePrompt(content), 80) };
 }
 
-/** Reads the prompt candidates out of the model's reply. */
-export function parseCandidates(content: string): string[] {
+/** Reads the rewritten prompt out of the model's reply. */
+export function parsePrompt(content: string): string {
   const trimmed = content.trim();
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
   const body = (fenced ? fenced[1]! : trimmed).trim();
@@ -160,16 +165,23 @@ export function parseCandidates(content: string): string[] {
       }
     }
   }
-  const list = Array.isArray(parsed)
-    ? parsed
-    : parsed && typeof parsed === "object" && Array.isArray((parsed as { prompts?: unknown }).prompts)
-      ? (parsed as { prompts: unknown[] }).prompts
-      : null;
-  const prompts = Array.isArray(list)
-    ? list.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim())
-    : [];
-  if (prompts.length === 0) {
-    throw new Error("模型返回的内容无法解析成 prompt 候选");
+  const prompt = promptFrom(parsed);
+  if (!prompt) {
+    throw new Error("模型返回的内容无法解析成 prompt");
   }
-  return prompts.slice(0, 2);
+  return prompt;
+}
+
+function promptFrom(parsed: unknown): string {
+  if (typeof parsed === "string") return parsed.trim();
+  if (Array.isArray(parsed)) {
+    const found = parsed.find((item): item is string => typeof item === "string" && item.trim().length > 0);
+    return found?.trim() ?? "";
+  }
+  if (parsed && typeof parsed === "object") {
+    const fields = parsed as { prompt?: unknown; prompts?: unknown };
+    if (typeof fields.prompt === "string" && fields.prompt.trim().length > 0) return fields.prompt.trim();
+    return promptFrom(fields.prompts);
+  }
+  return "";
 }

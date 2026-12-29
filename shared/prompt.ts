@@ -11,7 +11,7 @@ export const generatePromptRpc = defineRpc({
     instruction: z.string().min(1),
     selection: z.object({ quote: z.string().min(1), label: z.string().nullable() }),
   }),
-  output: z.object({ prompts: z.array(z.string().min(1)).min(1).max(2) }),
+  output: z.object({ prompt: z.string().min(1), tokens: z.number().int().nonnegative() }),
 });
 
 export type GeneratePromptInput = z.infer<typeof generatePromptRpc.input>;
@@ -20,8 +20,9 @@ export type GeneratePromptOutput = z.infer<typeof generatePromptRpc.output>;
 /** The JSON contract appended to every system message unless the skeleton leaves it out. */
 export const PROMPT_OUTPUT_CONTRACT = [
   "输出要求（必须遵守）：",
+  "- 只改写出一条 prompt。",
   "- 只输出一个 JSON 对象，不要任何解释、前后缀或代码块标记。",
-  '- 形如 {"prompts": ["..."]}',
+  '- 形如 {"prompt": "..."}',
 ].join("\n");
 
 /** How many recent messages the request reads, shared by the server and the settings screen. */

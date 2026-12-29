@@ -74,7 +74,9 @@ export interface PopoverActions {
   handoff(passage: Passage, childAgentId: string, comment: string): Promise<void>;
   generationOf(cardKey: string): GenerationState;
   /** The store keeps `cardKey` pending until the request settles. */
-  generate(cardKey: string, passage: Passage, targetAgentId: string, instructionId: string | null, rawInstruction: string): Promise<string[]>;
+  generate(cardKey: string, passage: Passage, targetAgentId: string, instructionId: string | null, rawInstruction: string): Promise<{ prompt: string; tokens: number }>;
+  /** Rough token count of what the card would send right now. */
+  previewContext(kind: "prompt" | "dispatch", passage: Passage, targetAgentId: string, instructionId: string | null, instruction: string): Promise<number>;
   releaseGeneration(cardKey: string): void;
   onStoreChange(listener: () => void): () => void;
   fillComposer(passage: Passage, targetAgentId: string, text: string): Promise<void>;
@@ -174,6 +176,8 @@ const POPOVER_CSS = `
 .candidate:hover:not(:disabled) { background: var(--colors-surface2); }
 .error:empty { display: none; }
 .error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); overflow-wrap: anywhere; }
+.usage:empty { display: none; }
+.usage { font-size: 11px; color: var(--colors-foreground-muted); }
 .divider[hidden] { display: none; }
 button[hidden] { display: none; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -226,6 +230,7 @@ const MARKUP = `
     </div>
     <div class="section" data-section="feedback"><slot name="feedback"></slot></div>
     <div class="error" role="alert" data-role="error"></div>
+    <div class="usage" data-role="usage"></div>
     <div class="actions">
       <button class="action ghost" data-action="remove" hidden>删除</button>
       <button class="action ghost" data-action="cancel">取消</button>
@@ -245,6 +250,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const panel = root.querySelector(".panel")!;
   const titleNode = root.querySelector('[data-role="title"]')!;
   const errorNode = root.querySelector('[data-role="error"]')!;
+  const usageNode = root.querySelector('[data-role="usage"]')!;
   const targetRow = root.querySelector('[data-role="target"]')!;
   const targetLabel = root.querySelector('[data-role="target-label"]')!;
   const targetList = root.querySelector('[data-role="target-list"]')!;
@@ -342,6 +348,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   let cardKey = "";
   let draftKey = "";
   let cardSerial = 0;
+  let usageSerial = 0;
   let hoverTimer = 0;
   let quickHover = false;
   let quickHoverRect: DomRect | null = null;
@@ -416,16 +423,34 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     drafts.update(draftKey, patch);
   };
 
-  const renderCandidates = (prompts: readonly string[]) => {
+  const renderCandidate = (text: string) => {
     candidatesNode.innerHTML = "";
-    for (const [index, text] of prompts.entries()) {
-      const entry = web.document.createElement("button") as DomButton;
-      entry.setAttribute("class", "candidate");
-      entry.setAttribute("data-action", "candidate");
-      entry.setAttribute("data-index", String(index));
-      entry.textContent = text;
-      candidatesNode.appendChild(entry);
-    }
+    if (!text.trim()) return;
+    const entry = web.document.createElement("button") as DomButton;
+    entry.setAttribute("class", "candidate");
+    entry.setAttribute("data-action", "candidate");
+    entry.textContent = text;
+    candidatesNode.appendChild(entry);
+  };
+
+  const showUsage = (tokens: number) => {
+    usageNode.textContent = `≈ ${tokens} token`;
+  };
+
+  const previewUsage = (kind: "prompt" | "dispatch", selected: Selected) => {
+    const target = resolveTarget(selected);
+    if (!target) return;
+    const ticket = ++usageSerial;
+    const key = cardKey;
+    const instruction = kind === "prompt" ? promptField.value : dispatchField.value;
+    const instructionChoice = kind === "prompt" ? instructionId : null;
+    void actions
+      .previewContext(kind, selected.passage, target, instructionChoice, instruction)
+      .then((tokens) => {
+        if (mode.kind !== kind || cardKey !== key || ticket !== usageSerial) return;
+        showUsage(tokens);
+      })
+      .catch((cause: unknown) => logError("Could not estimate the context tokens", cause));
   };
 
   const syncGenerateDisabled = () => {
@@ -616,6 +641,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     cardChat = passage.source === "chat" ? passage.container : null;
     draft?.clear();
     draft?.add(selected.range);
+    usageNode.textContent = "";
+    usageSerial += 1;
     titleNode.textContent = kind === "annotate" ? "Note" : kind === "quick" ? "Reply" : kind === "dispatch" ? "Dispatch" : kind === "feedback" ? "Feedback" : "Draft";
     targetList.hidden = true;
     candidatesNode.innerHTML = "";
@@ -633,7 +660,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     } else if (kind === "prompt") {
       promptField.value = saved.prompt;
       if (saved.instructionId) instructionId = saved.instructionId;
-      renderCandidates(saved.candidates);
+      renderCandidate(saved.candidates[0] ?? "");
     } else if (kind === "dispatch") {
       dispatchField.value = saved.dispatch;
     } else if (kind === "feedback") {
@@ -672,8 +699,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     if (kind === "prompt") {
       syncGenerateState();
       void fillPromptCard();
+      previewUsage("prompt", selected);
     }
-    if (kind === "dispatch") void fillDispatchCard();
+    if (kind === "dispatch") {
+      void fillDispatchCard();
+      previewUsage("dispatch", selected);
+    }
   };
 
   const loadSettings = async (): Promise<SettingsValues | null> => {
@@ -890,10 +921,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     syncGenerateState();
     void (async () => {
       try {
-        const prompts = await actions.generate(key, current.selected.passage, target, instructionId, rawInstruction);
+        const result = await actions.generate(key, current.selected.passage, target, instructionId, rawInstruction);
         if (mode.kind !== "prompt" || cardKey !== key) return;
-        renderCandidates(prompts);
-        drafts.update(draftKey, { candidates: prompts, prompt: promptField.value });
+        renderCandidate(result.prompt);
+        usageSerial += 1;
+        showUsage(result.tokens);
+        drafts.update(draftKey, { candidates: [result.prompt], prompt: promptField.value });
         syncGenerateState();
         placeCard();
       } catch (cause) {
