@@ -234,7 +234,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     <>
       <SettingsSection
         title="快捷回复"
-        info="选中文字后，工具条的「快捷回复」会按这里的顺序列出。点其中一条，会把它的「发送内容」连同选中原文一并排队发给当前会话。"
+        info="选中文字后，工具条的「Reply」会按这里的顺序列出。点其中一条，会把它的「发送内容」连同选中原文一并排队发给当前会话。"
       >
         <SettingsCard>
           {values.replies.length === 0 ? (
@@ -302,7 +302,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="Dispatch"
-        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。完成或等待授权时发通知；派发出来的子会话里选中文字会多一个「Feedback」，可以补充一句后把选区块发给父会话。"
+        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。卡片底部显示本次提示的估算大小（≈ N token）。完成或等待授权时发通知；派发出来的子会话里选中文字会多一个「Feedback」，可以补充一句后把选区块发给父会话。"
       >
         <SettingsCard>
           {values.dispatchPresets.length === 0 ? (
@@ -377,7 +377,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="指令模板"
-        info="生成 prompt 时发给模型的系统指令。多套模板可在生成时切换，默认用上次选的那套。"
+        info="Draft 生成 prompt 时发给模型的系统指令。多套模板可在生成时切换，默认用上次选的那套。"
       >
         <SettingsCard>
           {values.instructions.length === 0 ? (
@@ -433,7 +433,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="消息骨架"
-        info="生成 prompt 时发给 LLM 的两条消息模板。占位符会在生成时替换成对应内容；占位符单独成行且其值为空时，该行连同它上方紧邻的【…】标题行一起省略；不认识的占位符原样保留。"
+        info="Draft 生成 prompt 时发给 LLM 的两条消息模板。占位符会在生成时替换成对应内容；占位符单独成行且其值为空时，该行连同它上方紧邻的【…】标题行一起省略；不认识的占位符原样保留。"
       >
         <SettingsCard>
           <FieldBlock theme={theme} label="系统消息">
@@ -487,7 +487,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="上下文限制"
-        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。"
+        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Dispatch 卡片会显示本次发送的估算大小（≈ N token，CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
       >
         <SettingsCard>
           <FieldBlock
@@ -516,10 +516,10 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="LLM 端点"
-        info="生成 prompt 时插件直连这个 OpenAI 兼容的 /chat/completions 端点。公开的远程地址必须用 https；本机与内网地址（10 / 172.16-31 / 192.168 段）允许 http。配置按主机保存，各个客户端共用。"
+        info="Draft 生成 prompt 时插件直连这个 OpenAI 兼容的 /chat/completions 端点。公开的远程地址必须用 https；本机与内网地址（10 / 172.16-31 / 192.168 段、169.254、.local 等）允许 http。配置按主机保存，各个客户端共用。"
       >
         <SettingsCard>
-          <FieldBlock theme={theme} label="接口地址" hint="例如 https://api.deepseek.com/v1，不要带 /chat/completions">
+          <FieldBlock theme={theme} label="接口地址" hint="例如 https://api.deepseek.com/v1（带不带 /chat/completions 都可以）">
             <TextInput
               value={values.endpoint.baseUrl}
               onChangeText={(baseUrl) => update({ ...values, endpoint: { ...values.endpoint, baseUrl } })}
@@ -575,7 +575,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           {saveAction}
           <SettingsAction
             label="恢复默认"
-            hint="恢复成内置的快捷回复、Dispatch 预设、一套默认指令和空的端点"
+            hint="恢复成内置的快捷回复、Dispatch 预设、一套默认指令、默认消息骨架、6 条上下文限制和空的端点"
             actionLabel="恢复默认"
             disabled={settings.saving}
             onPress={() => void restore()}

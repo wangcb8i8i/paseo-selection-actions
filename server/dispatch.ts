@@ -247,7 +247,7 @@ async function announcePermission(
   try {
     await job.runtime.notifications.send({
       title: `Dispatch 等待授权：${excerpt(job.instruction, 20)}`,
-      body: `${detail}批准后会自动接着跑，完成后送回结果。`,
+      body: `${detail}批准后会自动接着跑，完成后会再发通知。`,
       key: `dispatch:${job.jobId}:permission:${first?.id ?? "pending"}`,
       data: { childAgentId: job.child.id },
     });

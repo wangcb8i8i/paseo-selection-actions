@@ -4,7 +4,7 @@
  * Paseo has no plugin API for chat or file selections, the message box, or
  * chat decorations, so the web client reads and writes the app's own markup.
  * Every host selector is listed in this file; when a Paseo release renames one,
- * this is the place to fix. Checked against Paseo 0.22.1.
+ * this is the place to fix. Checked against Paseo 0.22.1; re-check on host upgrades.
  *
  * The plugin typechecks without the DOM library, so the browser APIs it uses
  * are declared here by hand and reached through `web`. Only code under
