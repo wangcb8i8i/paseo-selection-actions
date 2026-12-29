@@ -76,7 +76,7 @@ export default function contribute(server: PluginServerContext) {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
     return startDispatch(input, {
-      paseo: context.paseo,
+      paseo: server.paseo,
       notifications: server.notifications,
       limits: state.values.context,
       links,
