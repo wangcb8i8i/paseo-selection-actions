@@ -4,8 +4,6 @@ import { excerpt, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
 export const DISPATCH_TIMEOUT_MS = 10 * 60 * 1000;
-export const DISPATCH_TIMELINE_KIND = "selection-actions-dispatch-result";
-export const DISPATCH_TIMELINE_VERSION = 1;
 export const DISPATCH_CHILD_TITLE = "Dispatch";
 
 export const dispatchStatusSchema = z.enum(["done", "error", "timeout", "permission"]);
@@ -44,6 +42,35 @@ export const dispatchRpc = defineRpc({
 export type DispatchInput = z.infer<typeof dispatchRpc.input>;
 export type DispatchOutput = z.infer<typeof dispatchRpc.output>;
 
+export const dispatchParentRpc = defineRpc({
+  name: "selection-actions.dispatch.parent",
+  input: z.object({ childAgentId: z.string().min(1) }),
+  output: z.object({ parentAgentId: z.string().min(1).nullable() }),
+});
+
+export const handoffRpc = defineRpc({
+  name: "selection-actions.dispatch.handoff",
+  input: z.object({
+    childAgentId: z.string().min(1),
+    selection: dispatchSelectionSchema,
+  }),
+  output: z.object({}),
+});
+export type HandoffInput = z.infer<typeof handoffRpc.input>;
+
+/** Wraps a passage handed back to the parent so it arrives with its origin and task attached. */
+export function formatHandoffPrompt(input: { selection: DispatchSelection; instruction: string }): string {
+  const task = excerpt(input.instruction, 40).replace(/"/g, "&quot;");
+  const taskAttribute = task.trim() ? ` task="${task}"` : "";
+  return [
+    `<side-chat-handoff from="Dispatch 子会话"${taskAttribute}>`,
+    "以下内容由用户从子会话中选中后交给你，是一段引用：",
+    "",
+    formatBlock(input.selection),
+    "</side-chat-handoff>",
+  ].join("\n");
+}
+
 export function formatDispatchPrompt(input: {
   selection: DispatchSelection;
   instruction: string;
@@ -61,31 +88,5 @@ export function formatDispatchPrompt(input: {
   );
   const recent = input.recent.trim();
   if (recent) sections.push(`【父会话最近对话（仅用于理解上下文，不要复述）】\n${recent}`);
-  sections.push("答复时先写一行「结论：…」，再按需给依据、改动或未决问题，方便父会话一眼看到结论。");
   return sections.join("\n\n");
-}
-
-/** The one line a dispatch result shows in lists and summaries: the conclusion, else the first line. */
-export function dispatchSummary(result: string): string {
-  const lines = result
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
-    .map((line) => line.replace(/[#*_`>]/g, "").trim())
-    .filter((line) => line.length > 0);
-  const conclusion = lines.find((line) => /^结论[:：]/.test(line));
-  const chosen = (conclusion ?? lines[0] ?? "").replace(/^结论[:：]\s*/, "");
-  return excerpt(chosen, 140) || "（子 agent 没有返回文本）";
-}
-
-export function dispatchStatusLabel(status: DispatchStatus): string {
-  switch (status) {
-    case "done":
-      return "已完成";
-    case "error":
-      return "失败";
-    case "timeout":
-      return "超时";
-    case "permission":
-      return "等待授权";
-  }
 }

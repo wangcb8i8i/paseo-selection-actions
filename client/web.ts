@@ -3,7 +3,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
 import { generatePromptRpc } from "../shared/prompt";
-import { dispatchRpc } from "../shared/dispatch";
+import { dispatchParentRpc, dispatchRpc, handoffRpc } from "../shared/dispatch";
 import { selectionFieldsOf } from "../shared/selection";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
 import { sendQueued } from "./actions";
@@ -62,6 +62,7 @@ export function installWebSelectionActions(
   const drafts = new CardDraftStore(client.rpc.bind(client));
   void drafts.load();
   let markers: Markers | null = null;
+  const dispatchChildCache = new Map<string, boolean>();
   const popover = installPopover({
     ownsChat: (agentId) => agents.has(agentId),
     targets(workspaceId): TargetInfo[] {
@@ -108,6 +109,23 @@ export function installWebSelectionActions(
       await client.rpc(dispatchRpc, {
         parentAgentId: targetAgentId,
         instruction,
+        selection: {
+          ...selectionFieldsOf(passage),
+          label: anchorLabel(passage.anchor),
+        },
+      });
+    },
+    async isDispatchChild(agentId: string): Promise<boolean> {
+      const cached = dispatchChildCache.get(agentId);
+      if (cached !== undefined) return cached;
+      const result = await client.rpc(dispatchParentRpc, { childAgentId: agentId });
+      const isChild = result.parentAgentId !== null;
+      dispatchChildCache.set(agentId, isChild);
+      return isChild;
+    },
+    async handoff(passage: Passage, childAgentId: string) {
+      await client.rpc(handoffRpc, {
+        childAgentId,
         selection: {
           ...selectionFieldsOf(passage),
           label: anchorLabel(passage.anchor),

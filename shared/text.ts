@@ -1,7 +1,3 @@
-export function countChars(text: string): number {
-  return Array.from(text).length;
-}
-
 const FENCE_LINE = /^\s*(`{3,}|~{3,})/;
 
 /** Applies `transform` to the text outside fenced code blocks, leaving fences intact. */

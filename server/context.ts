@@ -1,6 +1,5 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { ContextLimits } from "../shared/settings";
-import { countChars, mapOutsideFences } from "../shared/text";
 
 type Paseo = PluginHandlerContext["paseo"];
 
@@ -29,13 +28,11 @@ const MAX_PAGES = 5;
 const MAX_URL_CHARS = 120;
 const EMPTY_MESSAGE = "[空消息]";
 const OLDER_OMITTED = "[更早的消息已省略]";
-const LONG_TOKEN = /[A-Za-z0-9+/=_-]{500,}/g;
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
 const DATA_URL = /data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+)?((?:;[a-zA-Z0-9.+-]+(?:=[^;,()"'\s>]*)?)*)(;base64)?,([^\s)"'<>]*)/gi;
 const MD_IMAGE = /!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+["'][^"']*["'])?\s*\)/g;
 const HTML_IMG = /<img\b[^>]*>/gi;
-const HTML_ANCHOR = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
 
 /** Reads the receiving chat's recent messages, normalized to a bounded text envelope. */
 export async function readRecentConversation(paseo: Paseo, agentId: string, limits: ContextLimits): Promise<string> {
@@ -182,9 +179,7 @@ function toMessages(entries: ReadonlyArray<Entry>): ContextMessage[] {
 }
 
 /**
- * Keeps the newest messages within the turn and total-character limits.
- * A single message is never truncated; when over budget, noise is stripped first,
- * then the oldest whole message is dropped until it fits (at least one stays).
+ * Keeps the newest messages within the turn limit, each with its full text.
  */
 export function composeRecentConversation(
   messages: readonly ContextMessage[],
@@ -192,28 +187,13 @@ export function composeRecentConversation(
   limits: ContextLimits,
 ): string {
   if (messages.length === 0) return "";
-  const initial = messages.slice(-limits.turns);
-  let selected: PreparedMessage[] = initial.map((message) => ({
+  const selected: PreparedMessage[] = messages.slice(-limits.turns).map((message) => ({
     role: message.role,
     skippedBefore: message.skippedBefore,
     body: normalizeMessageText(message.text, message.images),
   }));
-  let includeOlder = hasOlderTimeline || messages.length > initial.length;
-  let result = formatRecentConversation(selected, includeOlder);
-  if (countChars(result) <= limits.chars) return result;
-
-  selected = selected.map((message) => ({ ...message, body: stripMessageNoise(message.body) }));
-  result = formatRecentConversation(selected, includeOlder);
-  while (countChars(result) > limits.chars && selected.length > 1) {
-    selected = selected.slice(1);
-    includeOlder = true;
-    result = formatRecentConversation(selected, includeOlder);
-  }
-  if (countChars(result) > limits.chars && includeOlder) {
-    includeOlder = false;
-    result = formatRecentConversation(selected, includeOlder);
-  }
-  return result;
+  const includeOlder = hasOlderTimeline || messages.length > selected.length;
+  return formatRecentConversation(selected, includeOlder);
 }
 
 export function normalizeMessageText(raw: string, images: readonly ContextImage[]): string {
@@ -226,34 +206,6 @@ export function normalizeMessageText(raw: string, images: readonly ContextImage[
     .replace(/^\n+|\n+$/g, "");
   const descriptors = images.map((image, index) => describeUploadedImage(image, index + 1));
   return [text, ...descriptors].filter((part) => part.trim().length > 0).join("\n");
-}
-
-export function stripMessageNoise(text: string): string {
-  const withoutLongTokens = text.replace(LONG_TOKEN, (token) => `[长数据已省略 ${countChars(token)} 字符]`);
-  const outside = mapOutsideFences(withoutLongTokens, stripOutsideFences);
-  return outside.replace(/[ \t]+$/gm, "").replace(/^\n+|\n+$/g, "");
-}
-
-function stripOutsideFences(chunk: string): string {
-  let out = chunk
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
-    .replace(HTML_ANCHOR, (_whole, attrs: string, inner: string) => {
-      const href = readAttribute(attrs, "href");
-      const label = inner.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-      if (!href) return label;
-      return label ? `${label} (${shortenUrl(href)})` : shortenUrl(href);
-    })
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote|pre|section|article|table|ul|ol)>/gi, "\n")
-    .replace(/<[a-zA-Z/][^>]*>/g, "");
-  out = decodeHtmlEntities(out);
-  out = out.replace(
-    /\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g,
-    (_whole, label: string, url: string) => `[${label}](${shortenUrl(url)})`,
-  );
-  return out.replace(/\n{3,}/g, "\n\n");
 }
 
 function replaceInlineImages(text: string): string {
@@ -334,16 +286,6 @@ function shortenUrl(raw: string): string {
 function shortenChars(text: string, max: number): string {
   const chars = Array.from(text);
   return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
-}
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&amp;/gi, "&");
 }
 
 function escapeEnvelope(text: string): string {

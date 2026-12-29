@@ -1,9 +1,4 @@
-import {
-  PROMPT_LIMITS,
-  PROMPT_OUTPUT_CONTRACT,
-  formatQuoteLine,
-  renderSkeleton,
-} from "../shared/prompt";
+import { PROMPT_OUTPUT_CONTRACT, formatQuoteLine, renderSkeleton } from "../shared/prompt";
 import type { InstructionTemplate, Endpoint, Skeletons } from "../shared/settings";
 
 export interface PromptRequest {
@@ -22,6 +17,12 @@ type ChatMessage = { role: "system" | "user"; content: string };
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const PROBE_TIMEOUT_MS = 20_000;
+
+function clip(text: string, limit: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= limit) return trimmed;
+  return `${trimmed.slice(0, limit - 1)}…`;
+}
 
 /** True for names a request may reach over plain http: loopback and private LAN ranges. */
 function isLocalNetwork(hostname: string): boolean {
@@ -51,12 +52,6 @@ export function chatCompletionsUrl(endpoint: Endpoint): URL {
   throw new Error("公开的远程端点必须使用 https（本机与内网地址允许 http）");
 }
 
-function clip(text: string, limit: number): string {
-  const trimmed = text.trim();
-  if (trimmed.length <= limit) return trimmed;
-  return `${trimmed.slice(0, limit - 1)}…`;
-}
-
 /** The two messages, with every placeholder of the user's skeletons filled in. */
 export function buildMessages(request: PromptRequest): ChatMessage[] {
   const raw = request.rawInstruction.trim();
@@ -65,7 +60,7 @@ export function buildMessages(request: PromptRequest): ChatMessage[] {
     指令模板: request.template.body.trim(),
     输出契约: PROMPT_OUTPUT_CONTRACT,
     最近对话: request.recent,
-    引用原文: formatQuoteLine(clip(request.selection.quote, PROMPT_LIMITS.quoteChars), request.selection.label),
+    引用原文: formatQuoteLine(request.selection.quote, request.selection.label),
     原始指令: raw,
   };
   return [

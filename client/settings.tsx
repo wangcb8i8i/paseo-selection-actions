@@ -31,7 +31,6 @@ interface Draft {
 interface LimitTexts {
   revision: string;
   turns: string;
-  chars: string;
 }
 
 interface ProbeState {
@@ -113,9 +112,8 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
   const texts =
     limitTexts && limitTexts.revision === settings.revision
       ? limitTexts
-      : { revision: settings.revision, turns: String(values.context.turns), chars: String(values.context.chars) };
+      : { revision: settings.revision, turns: String(values.context.turns) };
   const turnsLimit = parseLimit(texts.turns, CONTEXT_LIMIT_BOUNDS.turns);
-  const charsLimit = parseLimit(texts.chars, CONTEXT_LIMIT_BOUNDS.chars);
 
   const repliesInvalid = values.replies.some((reply) => reply.text.trim().length === 0);
   const dispatchInvalid = values.dispatchPresets.some((preset) => preset.text.trim().length === 0);
@@ -123,7 +121,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     (instruction) => instruction.name.trim().length === 0 || instruction.body.trim().length === 0,
   );
   const skeletonsInvalid = values.skeletons.system.trim().length === 0 || values.skeletons.user.trim().length === 0;
-  const contextInvalid = turnsLimit === null || charsLimit === null;
+  const contextInvalid = turnsLimit === null;
   const invalid = repliesInvalid || dispatchInvalid || instructionsInvalid || skeletonsInvalid || contextInvalid;
 
   const save = async () => {
@@ -153,7 +151,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
         system: values.skeletons.system.trim(),
         user: values.skeletons.user.trim(),
       },
-      context: { turns: values.context.turns, chars: values.context.chars },
+      context: { turns: values.context.turns },
       lastInstructionId: values.lastInstructionId,
     };
     if (await settings.save(cleaned, settings.revision)) toast.show("已保存", { variant: "success" });
@@ -169,11 +167,10 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     } else toast.error("恢复默认失败");
   };
 
-  const editContext = (nextTurns: string, nextChars: string) => {
-    setLimitTexts({ revision: settings.revision, turns: nextTurns, chars: nextChars });
+  const editContext = (nextTurns: string) => {
+    setLimitTexts({ revision: settings.revision, turns: nextTurns });
     const turns = parseLimit(nextTurns, CONTEXT_LIMIT_BOUNDS.turns);
-    const chars = parseLimit(nextChars, CONTEXT_LIMIT_BOUNDS.chars);
-    if (turns !== null && chars !== null) update({ ...values, context: { turns, chars } });
+    if (turns !== null) update({ ...values, context: { turns } });
   };
 
   const editReply = (id: string, patch: Partial<Pick<QuickReply, "label" | "text">>) =>
@@ -305,7 +302,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="Dispatch"
-        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。完成时发通知，结果另进这个会话的 Dispatch 收件箱（输入框上方的 pill）。"
+        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。完成或等待授权时发通知；派发出来的子会话里选中文字会多一个「Handoff」，把选区块直接发给父会话。"
       >
         <SettingsCard>
           {values.dispatchPresets.length === 0 ? (
@@ -466,11 +463,9 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
               <Text style={legendLine(theme)}>{"{{指令模板}} 选定的指令模板正文"}</Text>
               <Text style={legendLine(theme)}>{"{{输出契约}} 内置的 JSON 输出契约（不可改）"}</Text>
               <Text style={legendLine(theme)}>
-                {`{{最近对话}} 最多最近 ${values.context.turns} 条 user/assistant 消息，总 ${values.context.chars} 字封顶（单条不截断；超限先 strip 降噪，再丢最老消息）`}
+                {`{{最近对话}} 最多最近 ${values.context.turns} 条 user/assistant 消息（只限轮次，每条全文）`}
               </Text>
-              <Text style={legendLine(theme)}>
-                {`{{引用原文}} 引用（位置标签）："原文"，原文裁 ${PROMPT_LIMITS.quoteChars} 字`}
-              </Text>
+              <Text style={legendLine(theme)}>{"{{引用原文}} 引用（位置标签）：\"原文\""}</Text>
               <Text style={legendLine(theme)}>{"{{原始指令}} 卡片里写的原始要求"}</Text>
             </View>
           </FieldBlock>
@@ -492,7 +487,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="上下文限制"
-        info="「最近对话」只取最近若干条 user/assistant 消息，并按总字符封顶。单条消息不截断；超限时先对每条消息 strip 降噪（去 HTML、base64、冗余空白等），仍超才从最老整条丢弃。"
+        info="「最近对话」只按轮次取：最多最近若干条 user/assistant 消息，每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化）。"
       >
         <SettingsCard>
           <FieldBlock
@@ -502,7 +497,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           >
             <TextInput
               value={texts.turns}
-              onChangeText={(turns) => editContext(turns, texts.chars)}
+              onChangeText={editContext}
               placeholder="6"
               placeholderTextColor={theme.colors.foregroundMuted}
               accessibilityLabel="最近对话消息条数上限"
@@ -510,26 +505,10 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
               style={inputStyle(theme)}
             />
           </FieldBlock>
-          <FieldBlock
-            theme={theme}
-            label="总字符上限"
-            hint={`${CONTEXT_LIMIT_BOUNDS.chars.min}–${CONTEXT_LIMIT_BOUNDS.chars.max} 字，默认 ${PROMPT_LIMITS.contextChars}`}
-            topBorder
-          >
-            <TextInput
-              value={texts.chars}
-              onChangeText={(chars) => editContext(texts.turns, chars)}
-              placeholder="8000"
-              placeholderTextColor={theme.colors.foregroundMuted}
-              accessibilityLabel="最近对话总字符上限"
-              keyboardType="number-pad"
-              style={inputStyle(theme)}
-            />
-          </FieldBlock>
           {contextInvalid ? (
             <SettingsRow
               label="上下文限制无效"
-              error={`条数需为 ${CONTEXT_LIMIT_BOUNDS.turns.min}–${CONTEXT_LIMIT_BOUNDS.turns.max} 的整数，总字符需为 ${CONTEXT_LIMIT_BOUNDS.chars.min}–${CONTEXT_LIMIT_BOUNDS.chars.max} 的整数`}
+              error={`条数需为 ${CONTEXT_LIMIT_BOUNDS.turns.min}–${CONTEXT_LIMIT_BOUNDS.turns.max} 的整数`}
             />
           ) : null}
         </SettingsCard>

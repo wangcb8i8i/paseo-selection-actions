@@ -24,11 +24,9 @@ export const PROMPT_OUTPUT_CONTRACT = [
   '- 形如 {"prompts": ["..."]}',
 ].join("\n");
 
-/** Budgets of the request, shared by the server that builds it and the settings screen that explains it. */
+/** How many recent messages the request reads, shared by the server and the settings screen. */
 export const PROMPT_LIMITS = {
   contextTurns: 6,
-  contextChars: 8_000,
-  quoteChars: 4_000,
 } as const;
 
 /** Placeholders a message skeleton may carry; anything else stays as written. */

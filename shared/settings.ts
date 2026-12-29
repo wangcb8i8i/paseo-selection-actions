@@ -33,7 +33,6 @@ export const skeletonSchema = z.object({
 
 export const CONTEXT_LIMIT_BOUNDS = {
   turns: { min: 1, max: 20 },
-  chars: { min: 100, max: 100_000 },
 } as const;
 
 export const contextLimitsSchema = z.object({
@@ -43,12 +42,6 @@ export const contextLimitsSchema = z.object({
     .min(CONTEXT_LIMIT_BOUNDS.turns.min)
     .max(CONTEXT_LIMIT_BOUNDS.turns.max)
     .default(PROMPT_LIMITS.contextTurns),
-  chars: z
-    .number()
-    .int()
-    .min(CONTEXT_LIMIT_BOUNDS.chars.min)
-    .max(CONTEXT_LIMIT_BOUNDS.chars.max)
-    .default(PROMPT_LIMITS.contextChars),
 });
 
 export const DEFAULT_INSTRUCTION = "将用户的原始指令翻成以领域专家口吻说出的等价指令";
@@ -102,7 +95,7 @@ export const settingsSchema = z.object({
   dispatchPresets: z.array(dispatchPresetSchema).default(DEFAULT_DISPATCH_PRESETS),
   endpoint: endpointSchema.default({ baseUrl: "", apiKey: "", model: "" }),
   skeletons: skeletonSchema.default({ system: DEFAULT_SKELETONS.system, user: DEFAULT_SKELETONS.user }),
-  context: contextLimitsSchema.default({ turns: PROMPT_LIMITS.contextTurns, chars: PROMPT_LIMITS.contextChars }),
+  context: contextLimitsSchema.default({ turns: PROMPT_LIMITS.contextTurns }),
   lastInstructionId: z.string().default(""),
 });
 
@@ -117,7 +110,7 @@ export type SettingsValues = z.output<typeof settingsSchema>;
 export const selectionSettings = defineSettings({
   id: "selection-actions",
   scope: "host",
-  version: 4,
+  version: 5,
   schema: settingsSchema,
   migrate: (values, fromVersion) => {
     if (!values || typeof values !== "object" || Array.isArray(values)) return values;
@@ -126,10 +119,15 @@ export const selectionSettings = defineSettings({
       stored.skeletons = { system: DEFAULT_SKELETONS.system, user: DEFAULT_SKELETONS.user };
     }
     if (fromVersion < 3 && !stored.context) {
-      stored.context = { turns: PROMPT_LIMITS.contextTurns, chars: PROMPT_LIMITS.contextChars };
+      stored.context = { turns: PROMPT_LIMITS.contextTurns };
     }
     if (fromVersion < 4 && !stored.dispatchPresets) {
       stored.dispatchPresets = DEFAULT_DISPATCH_PRESETS;
+    }
+    if (fromVersion < 5 && stored.context && typeof stored.context === "object") {
+      const context = { ...(stored.context as Record<string, unknown>) };
+      delete context.chars;
+      stored.context = context;
     }
     return stored;
   },

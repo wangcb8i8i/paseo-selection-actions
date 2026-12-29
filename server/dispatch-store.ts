@@ -15,6 +15,7 @@ export const dispatchLinkSchema = z.object({
   model: z.string().min(1),
   cwd: z.string().min(1),
   watermark: watermarkSchema.nullable(),
+  lastInstruction: z.string().default(""),
   updatedAt: z.string(),
 });
 export type DispatchLink = z.infer<typeof dispatchLinkSchema>;
@@ -29,6 +30,14 @@ export class DispatchLinkStore {
   async get(parentAgentId: string): Promise<DispatchLink | null> {
     const all = await this.load();
     return all.get(parentAgentId) ?? null;
+  }
+
+  async parentOf(childAgentId: string): Promise<DispatchLink | null> {
+    const all = await this.load();
+    for (const link of all.values()) {
+      if (link.childAgentId === childAgentId) return link;
+    }
+    return null;
   }
 
   set(link: DispatchLink): Promise<void> {

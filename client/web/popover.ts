@@ -68,6 +68,10 @@ export interface PopoverActions {
   quickReply(passage: Passage, targetAgentId: string, text: string): Promise<void>;
   /** Spawns a background child agent for this passage and instruction. */
   dispatch(passage: Passage, targetAgentId: string, instruction: string): Promise<void>;
+  /** Whether this chat is a Dispatch child with a parent conversation. */
+  isDispatchChild(agentId: string): Promise<boolean>;
+  /** Sends the selected passage back to the child's parent conversation. */
+  handoff(passage: Passage, childAgentId: string): Promise<void>;
   generationOf(cardKey: string): GenerationState;
   /** The store keeps `cardKey` pending until the request settles. */
   generate(cardKey: string, passage: Passage, targetAgentId: string, instructionId: string | null, rawInstruction: string): Promise<string[]>;
@@ -167,6 +171,10 @@ const POPOVER_CSS = `
 .candidate:hover:not(:disabled) { background: var(--colors-surface2); }
 .error:empty { display: none; }
 .error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); overflow-wrap: anywhere; }
+.toolbar-error:empty { display: none; }
+.toolbar-error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); padding: 0 6px 4px; max-width: 320px; overflow-wrap: anywhere; }
+.divider[hidden] { display: none; }
+button[hidden] { display: none; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .action { min-height: 32px; padding: 0 12px; border-radius: 12px; line-height: 18px; }
 .action:active:not(:disabled) { opacity: 0.85; }
@@ -189,9 +197,12 @@ const MARKUP = `
       <button class="item" data-action="prompt">Draft</button>
       <span class="divider" aria-hidden="true"></span>
       <button class="item" data-action="dispatch">Dispatch</button>
+      <span class="divider" data-role="handoff-divider" aria-hidden="true" hidden></span>
+      <button class="item" data-action="handoff" hidden>Handoff</button>
       <span class="divider" aria-hidden="true"></span>
       <button class="icon-button" data-action="copy" title="复制" aria-label="复制选区">${icon("copy")}</button>
     </div>
+    <div class="toolbar-error" role="alert" data-role="toolbar-error"></div>
   </div>
   <div class="view" data-view="card" role="dialog" aria-labelledby="selection-card-title">
     <div class="header">
@@ -245,6 +256,9 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const generateButton = root.querySelector('[data-action="generate"]') as DomButton;
   const dispatchGoButton = root.querySelector('[data-action="dispatch-go"]') as DomButton;
   const copyButton = root.querySelector('[data-action="copy"]') as DomButton;
+  const handoffButton = root.querySelector('[data-action="handoff"]') as DomButton;
+  const handoffDivider = root.querySelector('[data-role="handoff-divider"]') as DomElement;
+  const toolbarErrorNode = root.querySelector('[data-role="toolbar-error"]') as DomElement;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
 
   const setFieldStyle = (field: DomTextArea, entries: ReadonlyArray<readonly [string, string]>) => {
@@ -454,6 +468,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     promptField.value = "";
     dispatchField.value = "";
     errorNode.textContent = "";
+    toolbarErrorNode.textContent = "";
     panel.removeAttribute("data-mode");
     if (closing.kind === "annotation") actions.closed(closing.annotation);
   };
@@ -470,12 +485,32 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     quickHoverRect = null;
     mode = { kind: "toolbar", selected };
     copyButton.innerHTML = icon("copy");
+    handoffButton.hidden = true;
+    handoffDivider.hidden = true;
+    handoffButton.textContent = "Handoff";
+    handoffButton.disabled = false;
+    toolbarErrorNode.textContent = "";
     selectMode("toolbar", selected.anchor);
     place(selected.first, "above", "center");
+    const { passage } = selected;
+    if (passage.source === "chat" && passage.agentId) {
+      const agentId = passage.agentId;
+      void actions
+        .isDispatchChild(agentId)
+        .then((isChild) => {
+          if (!isChild || mode.kind !== "toolbar" || mode.selected !== selected) return;
+          handoffButton.hidden = false;
+          handoffDivider.hidden = false;
+          place(selected.first, "above", "center");
+        })
+        .catch((cause: unknown) => logError("Could not check whether the chat is a dispatch child", cause));
+    }
   };
 
   const showError = (cause: unknown) => {
-    errorNode.textContent = cause instanceof Error ? cause.message : String(cause);
+    const message = cause instanceof Error ? cause.message : String(cause);
+    errorNode.textContent = message;
+    toolbarErrorNode.textContent = message;
   };
 
   /** Runs `work` with the controls disabled; closes on success, shows the error otherwise. */
@@ -876,6 +911,28 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     );
   };
 
+  const handoffNow = () => {
+    const current = mode;
+    if (current.kind !== "toolbar") return;
+    const { passage } = current.selected;
+    if (passage.source !== "chat" || !passage.agentId) return;
+    if (handoffButton.disabled) return;
+    handoffButton.disabled = true;
+    toolbarErrorNode.textContent = "";
+    actions.handoff(passage, passage.agentId).then(
+      () => {
+        handoffButton.textContent = "Handed off";
+        web.window.clearTimeout(flashTimer);
+        flashTimer = web.window.setTimeout(hide, COPY_CONFIRM_MS);
+      },
+      (cause: unknown) => {
+        handoffButton.disabled = false;
+        showError(cause);
+        logError("Could not hand the selection to the parent conversation", cause);
+      },
+    );
+  };
+
   const handlers: Record<string, (pressed: DomButton) => void> = {
     annotate: () => {
       const selected = toolbarSelected();
@@ -904,6 +961,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     },
     "dispatch-go": dispatchNow,
     copy,
+    handoff: handoffNow,
     cancel: hide,
     close: hide,
     submit,

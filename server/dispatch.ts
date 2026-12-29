@@ -4,10 +4,12 @@ import {
   DISPATCH_CHILD_TITLE,
   DISPATCH_TIMEOUT_MS,
   formatDispatchPrompt,
+  formatHandoffPrompt,
   type DispatchInput,
   type DispatchOutput,
   type DispatchResult,
   type DispatchSelection,
+  type HandoffInput,
 } from "../shared/dispatch";
 import { excerpt } from "../shared/format";
 import type { ContextLimits } from "../shared/settings";
@@ -16,7 +18,6 @@ import {
   readRecentConversationWithWatermark,
   type TimelineWatermark,
 } from "./context";
-import type { DispatchJobStore } from "./dispatch-job-store";
 import type { DispatchLinkStore } from "./dispatch-store";
 
 type Paseo = PluginHandlerContext["paseo"];
@@ -28,7 +29,6 @@ export interface DispatchRuntime {
   notifications: PluginNotifications;
   limits: ContextLimits;
   links: DispatchLinkStore;
-  jobs: DispatchJobStore;
 }
 
 interface Job {
@@ -103,6 +103,7 @@ export async function startDispatch(input: DispatchInput, runtime: DispatchRunti
       model,
       cwd,
       watermark,
+      lastInstruction: input.instruction,
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -154,7 +155,7 @@ async function settle(job: Job): Promise<void> {
   } catch (error) {
     result = errorResult(job, error instanceof Error ? error.message : String(error));
   }
-  await deliver(job.parentAgentId, result, job.runtime);
+  await deliver(result, job.runtime);
 }
 
 async function runJob(job: Job): Promise<DispatchResult> {
@@ -272,19 +273,7 @@ function errorResult(job: Job, message: string): DispatchResult {
   return { ...baseOf(job), status: "error", result: message || "Dispatch 失败" };
 }
 
-async function deliver(
-  parentAgentId: string,
-  result: DispatchResult,
-  runtime: DispatchRuntime,
-): Promise<void> {
-  try {
-    await runtime.jobs.append({
-      ...result,
-      parentAgentId,
-    });
-  } catch (error) {
-    console.error("[selection-actions] could not persist dispatch job", error);
-  }
+async function deliver(result: DispatchResult, runtime: DispatchRuntime): Promise<void> {
   try {
     await runtime.notifications.send({
       title: notificationTitle(result),
@@ -307,4 +296,14 @@ function notificationTitle(result: DispatchResult): string {
           ? "Dispatch 超时"
           : "Dispatch 等待授权";
   return `${prefix}：${excerpt(result.instruction, 20)}`;
+}
+
+export async function handoffToParent(
+  input: HandoffInput,
+  runtime: Pick<DispatchRuntime, "paseo" | "links">,
+): Promise<void> {
+  const link = await runtime.links.parentOf(input.childAgentId);
+  if (!link) throw new Error("当前会话不是 Dispatch 子会话，无法交给父会话");
+  const text = formatHandoffPrompt({ selection: input.selection, instruction: link.lastInstruction });
+  await runtime.paseo.agents.ref(link.parentAgentId).send(text);
 }
