@@ -25,7 +25,6 @@ export type GeneratePromptOutput = z.infer<typeof generatePromptRpc.output>;
 /** The JSON contract appended to every system message unless the skeleton leaves it out. */
 export const PROMPT_OUTPUT_CONTRACT = [
   "输出要求（必须遵守）：",
-  "- 只改写出一条 prompt。",
   "- 只输出一个 JSON 对象，不要任何解释、前后缀或代码块标记。",
   '- 形如 {"prompt": "..."}',
 ].join("\n");
@@ -41,13 +40,13 @@ export const PROMPT_PLACEHOLDERS = ["指令模板", "输出契约", "最近对�
 export const DEFAULT_SYSTEM_SKELETON = ["{{指令模板}}", "", "{{输出契约}}"].join("\n");
 
 export const DEFAULT_USER_SKELETON = [
-  "【最近对话（背景上下文；只用来理解在说什么，不要在生成的 prompt 里复述）】",
+  "【最近对话（背景上下文；只用来理解在说什么，不要在生成的内容中复述）】",
   "{{最近对话}}",
   "",
   "【引用的原文（用户选中的内容）】",
   "{{引用原文}}",
   "",
-  "【用户的原始指令】",
+  "【用户的原始表述】",
   "{{原始指令}}",
 ].join("\n");
 
