@@ -1021,7 +1021,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   };
 
   const copy = () => {
-    const selected = currentSelected();
+    const selected = toolbarSelected();
     if (!selected) return;
     const target = copyButton;
     copyText(selected.passage.quote.trim()).then(
