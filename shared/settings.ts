@@ -145,6 +145,7 @@ export const selectionSettings = defineSettings({
   scope: "host",
   version: 7,
   schema: settingsSchema,
+  migrate: (values) => values,
 });
 
 export function presetLabel(preset: InstructionPreset): string {
