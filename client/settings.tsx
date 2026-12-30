@@ -1,6 +1,7 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import {
+  Icon,
   SettingsAction,
   SettingsCard,
   SettingsRow,
@@ -219,14 +220,39 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           ) : (
             values.presets.map((preset, index) => (
               <View key={preset.id} style={rowStyle(theme, index)}>
-                <TextInput
-                  value={preset.label}
-                  onChangeText={(label) => editPreset(preset.id, { label })}
-                  placeholder="按钮文字（留空则显示指令文本）"
-                  placeholderTextColor={theme.colors.foregroundMuted}
-                  accessibilityLabel="按钮文字"
-                  style={inputStyle(theme)}
-                />
+                <View style={headerRowStyle}>
+                  <TextInput
+                    value={preset.label}
+                    onChangeText={(label) => editPreset(preset.id, { label })}
+                    placeholder="按钮文字（留空则显示指令文本）"
+                    placeholderTextColor={theme.colors.foregroundMuted}
+                    accessibilityLabel="按钮文字"
+                    style={[inputStyle(theme), { flex: 1 }]}
+                  />
+                  <IconActionButton
+                    theme={theme}
+                    icon="chevron-up"
+                    accessibilityLabel={`把第 ${index + 1} 条上移`}
+                    disabled={index === 0}
+                    onPress={() => movePreset(index, -1)}
+                  />
+                  <IconActionButton
+                    theme={theme}
+                    icon="chevron-down"
+                    accessibilityLabel={`把第 ${index + 1} 条下移`}
+                    disabled={index === values.presets.length - 1}
+                    onPress={() => movePreset(index, 1)}
+                  />
+                  <IconActionButton
+                    theme={theme}
+                    icon="trash-2"
+                    accessibilityLabel={`删除第 ${index + 1} 条`}
+                    danger
+                    onPress={() =>
+                      update({ ...values, presets: values.presets.filter((item) => item.id !== preset.id) })
+                    }
+                  />
+                </View>
                 <TextInput
                   value={preset.text}
                   onChangeText={(text) => editPreset(preset.id, { text })}
@@ -236,43 +262,21 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
                   multiline
                   style={[inputStyle(theme), { minHeight: 64, textAlignVertical: "top" as const }]}
                 />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <ToggleButton
+                <View style={appearsRowStyle}>
+                  <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>出现于</Text>
+                  <ToggleSwitch
                     theme={theme}
-                    label="出现在 Reply"
+                    label="Reply"
+                    accessibilityLabel="出现在 Reply"
                     value={preset.inReply}
-                    onPress={() => editPreset(preset.id, { inReply: !preset.inReply })}
+                    onValueChange={(inReply) => editPreset(preset.id, { inReply })}
                   />
-                  <ToggleButton
+                  <ToggleSwitch
                     theme={theme}
-                    label="出现在 Dispatch"
+                    label="Dispatch"
+                    accessibilityLabel="出现在 Dispatch"
                     value={preset.inDispatch}
-                    onPress={() => editPreset(preset.id, { inDispatch: !preset.inDispatch })}
-                  />
-                </View>
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <RowButton
-                    theme={theme}
-                    label="上移"
-                    accessibilityLabel={`把第 ${index + 1} 条上移`}
-                    disabled={index === 0}
-                    onPress={() => movePreset(index, -1)}
-                  />
-                  <RowButton
-                    theme={theme}
-                    label="下移"
-                    accessibilityLabel={`把第 ${index + 1} 条下移`}
-                    disabled={index === values.presets.length - 1}
-                    onPress={() => movePreset(index, 1)}
-                  />
-                  <RowButton
-                    theme={theme}
-                    label="删除"
-                    accessibilityLabel={`删除第 ${index + 1} 条`}
-                    danger
-                    onPress={() =>
-                      update({ ...values, presets: values.presets.filter((item) => item.id !== preset.id) })
-                    }
+                    onValueChange={(inDispatch) => editPreset(preset.id, { inDispatch })}
                   />
                 </View>
               </View>
@@ -305,14 +309,23 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           ) : (
             values.instructions.map((instruction, index) => (
               <View key={instruction.id} style={rowStyle(theme, index)}>
-                <TextInput
-                  value={instruction.name}
-                  onChangeText={(name) => editInstruction(instruction.id, { name })}
-                  placeholder="模板名称"
-                  placeholderTextColor={theme.colors.foregroundMuted}
-                  accessibilityLabel="模板名称"
-                  style={inputStyle(theme)}
-                />
+                <View style={headerRowStyle}>
+                  <TextInput
+                    value={instruction.name}
+                    onChangeText={(name) => editInstruction(instruction.id, { name })}
+                    placeholder="模板名称"
+                    placeholderTextColor={theme.colors.foregroundMuted}
+                    accessibilityLabel="模板名称"
+                    style={[inputStyle(theme), { flex: 1 }]}
+                  />
+                  <IconActionButton
+                    theme={theme}
+                    icon="trash-2"
+                    accessibilityLabel={`删除第 ${index + 1} 套指令`}
+                    danger
+                    onPress={() => removeInstruction(instruction.id)}
+                  />
+                </View>
                 <TextInput
                   value={instruction.body}
                   onChangeText={(body) => editInstruction(instruction.id, { body })}
@@ -322,15 +335,6 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
                   multiline
                   style={[inputStyle(theme), { minHeight: 96, textAlignVertical: "top" as const }]}
                 />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <RowButton
-                    theme={theme}
-                    label="删除"
-                    accessibilityLabel={`删除第 ${index + 1} 套指令`}
-                    danger
-                    onPress={() => removeInstruction(instruction.id)}
-                  />
-                </View>
               </View>
             ))
           )}
@@ -551,16 +555,16 @@ function legendLine(theme: Theme) {
   return { fontSize: 12, lineHeight: 18, color: theme.colors.foregroundMuted };
 }
 
-interface RowButtonProps {
+interface IconActionButtonProps {
   theme: Theme;
-  label: string;
+  icon: string;
   accessibilityLabel: string;
   disabled?: boolean;
   danger?: boolean;
   onPress(): void;
 }
 
-function RowButton({ theme, label, accessibilityLabel, disabled, danger, onPress }: RowButtonProps) {
+function IconActionButton({ theme, icon, accessibilityLabel, disabled, danger, onPress }: IconActionButtonProps) {
   const [hovered, setHovered] = useState(false);
   return (
     <Pressable
@@ -571,56 +575,79 @@ function RowButton({ theme, label, accessibilityLabel, disabled, danger, onPress
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       style={({ pressed }) => ({
-        paddingHorizontal: 10,
-        paddingVertical: 6,
+        width: 30,
+        height: 30,
+        alignItems: "center",
+        justifyContent: "center",
         borderRadius: 6,
-        borderWidth: 1,
-        borderColor: theme.colors.border,
-        backgroundColor: pressed || hovered ? theme.colors.surface2 : theme.colors.surface1,
-        opacity: disabled ? 0.4 : 1,
+        backgroundColor: pressed || hovered ? theme.colors.surface2 : "transparent",
+        opacity: disabled ? 0.35 : 1,
       })}
     >
-      <Text style={{ color: danger ? theme.colors.statusDanger : theme.colors.foreground, fontSize: 13 }}>
+      <Icon
+        name={icon}
+        size={16}
+        color={danger ? theme.colors.statusDanger : theme.colors.foregroundMuted}
+      />
+    </Pressable>
+  );
+}
+
+interface ToggleSwitchProps {
+  theme: Theme;
+  label: string;
+  accessibilityLabel: string;
+  value: boolean;
+  onValueChange(value: boolean): void;
+}
+
+function ToggleSwitch({ theme, label, accessibilityLabel, value, onValueChange }: ToggleSwitchProps) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ checked: value }}
+      onPress={() => onValueChange(!value)}
+      style={switchRowStyle}
+    >
+      <View
+        style={{
+          width: 34,
+          height: 20,
+          borderRadius: 10,
+          padding: 2,
+          borderWidth: 1,
+          borderColor: value ? theme.colors.accent : theme.colors.border,
+          backgroundColor: value ? theme.colors.accent : theme.colors.surface2,
+          alignItems: value ? "flex-end" : "flex-start",
+          justifyContent: "center",
+        }}
+      >
+        <View
+          style={{
+            width: 14,
+            height: 14,
+            borderRadius: 7,
+            backgroundColor: value ? theme.colors.accentForeground : theme.colors.foregroundMuted,
+          }}
+        />
+      </View>
+      <Text style={{ fontSize: 13, color: value ? theme.colors.foreground : theme.colors.foregroundMuted }}>
         {label}
       </Text>
     </Pressable>
   );
 }
 
-interface ToggleButtonProps {
-  theme: Theme;
-  label: string;
-  value: boolean;
-  onPress(): void;
-}
-
-function ToggleButton({ theme, label, value, onPress }: ToggleButtonProps) {
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 6,
-        borderWidth: 1,
-        borderColor: value ? theme.colors.accent : theme.colors.border,
-        backgroundColor: pressed ? theme.colors.surface2 : value ? theme.colors.surface2 : theme.colors.surface1,
-      })}
-    >
-      <Text style={{ color: value ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 13 }}>
-        {value ? `✓ ${label}` : label}
-      </Text>
-    </Pressable>
-  );
-}
+const headerRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 2 };
+const appearsRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 16, flexWrap: "wrap" as const };
+const switchRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 };
 
 function rowStyle(theme: Theme, index: number) {
   return {
     gap: 8,
     paddingVertical: 12,
+    paddingHorizontal: 12,
     paddingTop: index === 0 ? 0 : 12,
     borderTopWidth: index === 0 ? 0 : 1,
     borderTopColor: theme.colors.border,
@@ -630,7 +657,7 @@ function rowStyle(theme: Theme, index: number) {
 function inputStyle(theme: Theme) {
   return {
     color: theme.colors.foreground,
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: theme.colors.surface0,
     borderColor: theme.colors.border,
     borderWidth: 1,
     borderRadius: 8,
