@@ -3,7 +3,7 @@ import { z } from "zod";
 import { escapeEnvelopeText, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
-export const DISPATCH_CHILD_TITLE = "Dispatch";
+export const DISPATCH_CHILD_TITLE = "Spawn";
 export const DISPATCH_HEADER = "用户在会话里选中了一段内容，并给你派了这个任务。";
 export const DISPATCH_INSTRUCTION_HEADING = "【用户的指令】";
 
@@ -73,7 +73,7 @@ export function formatHandoffPrompt(input: {
   const recent = (input.recent ?? "").trim();
   const comment = escapeEnvelopeText((input.comment ?? "").trim());
   return [
-    `<side-chat-feedback from="Dispatch 子会话">`,
+    `<side-chat-feedback from="Spawn 子会话">`,
     ...(task ? [`<task>${escapeEnvelopeText(task)}</task>`] : []),
     ...(recent ? [`${HANDOFF_RECENT_HEADING}\n${recent}`] : []),
     "以下内容由用户从子会话中选中后交给你，是一段引用：",

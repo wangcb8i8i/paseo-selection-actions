@@ -323,7 +323,7 @@ async function announcePermission(
   const detail = first?.title?.trim() ? `需要批准：${first.title.trim()}。` : "";
   try {
     await job.runtime.notifications.send({
-      title: `Dispatch 等待授权：${excerpt(job.instruction, 20)}`,
+      title: `Spawn 等待授权：${excerpt(job.instruction, 20)}`,
       body: `${detail}批准后会自动接着跑，完成后会再发通知。`,
       key: `dispatch:${job.jobId}:permission:${first?.id ?? "pending"}`,
       data: { childAgentId: job.child.id },
@@ -384,7 +384,7 @@ function buildResult(job: Job, outcome: RunOutcome): DispatchResult {
 }
 
 function errorResult(job: Job, message: string): DispatchResult {
-  return { ...baseOf(job), status: "error", result: message || "Dispatch 失败" };
+  return { ...baseOf(job), status: "error", result: message || "Spawn 失败" };
 }
 
 async function deliver(result: DispatchResult, runtime: DispatchRuntime): Promise<void> {
@@ -401,7 +401,7 @@ async function deliver(result: DispatchResult, runtime: DispatchRuntime): Promis
 }
 
 function notificationTitle(result: DispatchResult): string {
-  const prefix = result.status === "done" ? "Dispatch 完成" : "Dispatch 失败";
+  const prefix = result.status === "done" ? "Spawn 完成" : "Spawn 失败";
   return `${prefix}：${excerpt(result.instruction, 20)}`;
 }
 
@@ -410,7 +410,7 @@ export async function handoffToParent(
   runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
 ): Promise<void> {
   const link = await runtime.links.parentOf(input.childAgentId);
-  if (!link) throw new Error("当前会话不是 Dispatch 子会话，无法交给父会话");
+  if (!link) throw new Error("当前会话不是 Spawn 子会话，无法交给父会话");
   const context = await readDispatchFeedbackContext(
     runtime.paseo,
     input.childAgentId,

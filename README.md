@@ -29,7 +29,7 @@ A directory install reloads from your source: run `paseo plugin reload selection
 
 Requires Paseo 0.23.0 or later. Works in the desktop app: mobile platforms use the system selection menu, which a plugin cannot extend.
 
-Open **Settings > Plugins > 选区动作** to fill in quick replies, Dispatch presets, instruction templates, message skeletons, the LLM endpoint for Draft, and the context limit.
+Open **Settings > Plugins > 选区动作** to fill in quick replies, Spawn presets, instruction templates, message skeletons, the LLM endpoint for Draft, and the context limit.
 
 ## Licence
 

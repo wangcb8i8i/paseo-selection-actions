@@ -212,7 +212,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     <>
       <SettingsSection
         title="指令预设"
-        info="选中文字后，「Reply」按这里的顺序列出开了「出现在 Reply」的条目，点一下连同选中原文立即发给当前会话；「Dispatch」列出开了「出现在 Dispatch」的条目，点一下填入输入框，再点「派发」派出子 agent。每条可以分别开关，新增条目默认两边都出现。"
+        info="选中文字后，「Reply」按这里的顺序列出开了「出现在 Reply」的条目，点一下连同选中原文立即发给当前会话；「Spawn」列出开了「出现在 Spawn」的条目，点一下填入输入框，再点「派发」派出子 agent。每条可以分别开关，新增条目默认两边都出现。"
       >
         <SettingsCard>
           {values.presets.length === 0 ? (
@@ -273,8 +273,8 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
                   />
                   <ToggleSwitch
                     theme={theme}
-                    label="Dispatch"
-                    accessibilityLabel="出现在 Dispatch"
+                    label="Spawn"
+                    accessibilityLabel="出现在 Spawn"
                     value={preset.inDispatch}
                     onValueChange={(inDispatch) => editPreset(preset.id, { inDispatch })}
                   />
@@ -411,7 +411,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
       <SettingsSection
         title="上下文限制"
-        info="「最近对话」只按条数取：选中聊天里的文字时，从选区所在消息开始往前数最多若干条 user/assistant 消息（该消息本身算第一条）；选中文件里的文字没有对应消息，就取接收会话最新的若干条。每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Dispatch 卡片会显示本次发送的估算大小（「将发送约 N token」；Draft 是发给模型的整份请求，Dispatch 是发给子 agent 的 prompt；CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
+        info="「最近对话」只按条数取：选中聊天里的文字时，从选区所在消息开始往前数最多若干条 user/assistant 消息（该消息本身算第一条）；选中文件里的文字没有对应消息，就取接收会话最新的若干条。每条给全文，不按字符裁剪（保留去 ANSI、图片转文字等归一化；Paseo 写入的 [genui] 宿主自动提示会压成一行占位）。每条全文发送：超大粘贴（如几十万字日志）可能超出模型上下文或导致请求超时。Draft / Spawn 卡片会显示本次发送的估算大小（「将发送约 N token」；Draft 是发给模型的整份请求，Spawn 是发给子 agent 的 prompt；CJK 1 字≈1 token、其他 3.5 字≈1 token，向上取整到 10）。"
       >
         <SettingsCard>
           <FieldBlock
