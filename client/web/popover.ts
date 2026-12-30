@@ -269,6 +269,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const handoffDivider = root.querySelector('[data-role="handoff-divider"]') as DomElement;
   const promptButton = root.querySelector('[data-action="prompt"]') as DomButton;
   const promptDivider = root.querySelector('[data-role="prompt-divider"]') as DomElement;
+  const toolbarView = root.querySelector('[data-view="toolbar"]') as DomElement;
   const cardView = root.querySelector('[data-view="card"]') as DomElement;
   const replyButton = root.querySelector('[data-action="quick"]') as DomButton;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
@@ -362,6 +363,11 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   let quickHover = false;
   let draftCheckSerial = 0;
 
+  const liveSelectionRect = (selected: Selected): DomRect => {
+    const rects = selected.range.getClientRects();
+    return rects.length > 0 ? rects[0]! : selected.first;
+  };
+
   const placePanel = () => {
     if (mode.kind === "hidden") return;
     if (mode.kind === "annotation") {
@@ -369,7 +375,21 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       if (rect) place(rect, "below", "end");
       return;
     }
-    place(mode.selected.first, "above", "center");
+    const rect = liveSelectionRect(mode.selected);
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    const toolbarWidth = toolbarView.offsetWidth;
+    const toolbarHeight = toolbarView.offsetHeight;
+    const { innerWidth, innerHeight } = web.window;
+    const toolbarLeft = rect.left + rect.width / 2 - toolbarWidth / 2;
+    const left = clamp(toolbarLeft, GAP, innerWidth - width - GAP);
+    const aboveTop = rect.top - toolbarHeight - GAP;
+    const belowTop = rect.bottom + GAP;
+    const fitsAbove = aboveTop >= GAP;
+    const fitsBelow = belowTop + height <= innerHeight - GAP;
+    const top = clamp(fitsAbove || !fitsBelow ? aboveTop : belowTop, GAP, innerHeight - height - GAP);
+    panel.style.setProperty("left", `${Math.round(left)}px`);
+    panel.style.setProperty("top", `${Math.round(top)}px`);
   };
 
   const place = (anchor: DomRect, prefer: "above" | "below", align: "center" | "end") => {
@@ -875,7 +895,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     return null;
   };
 
-  const toolbarSelected = (): Selected | null => currentSelected();
+  const toolbarSelected = (): Selected | null => {
+    if (mode.kind === "toolbar") return mode.selected;
+    return currentSelected();
+  };
 
   const submit = () => {
     const current = mode;
@@ -1034,7 +1057,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     quick: () => {
       const selected = toolbarSelected();
       if (!selected) return;
-      if (mode.kind === "quick") hide();
+      if (mode.kind === "quick") showToolbar(selected);
       else openCard("quick", selected);
     },
     prompt: () => {
