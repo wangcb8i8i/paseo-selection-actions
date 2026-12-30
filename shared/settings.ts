@@ -67,14 +67,14 @@ export const DEFAULT_PRESETS = [
   {
     id: "give-example",
     label: "Give example",
-    text: "Can you show a concrete example of this?",
+    text: "Can you show a concrete example of this/them?",
     inReply: true,
     inDispatch: true,
   },
   {
     id: "show-me",
     label: "Show me",
-    text: "Show me this in a visual way.",
+    text: "Show me this/them in a visual way.",
     inReply: true,
     inDispatch: true,
   },
