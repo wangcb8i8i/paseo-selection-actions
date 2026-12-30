@@ -205,7 +205,7 @@ const MARKUP = `
       <span class="divider" data-role="prompt-divider" aria-hidden="true" hidden></span>
       <button class="item" data-action="prompt" hidden>Draft</button>
       <span class="divider" aria-hidden="true"></span>
-      <button class="item" data-action="dispatch">Dispatch</button>
+      <button class="item" data-action="dispatch">Spawn</button>
       <span class="divider" data-role="handoff-divider" aria-hidden="true" hidden></span>
       <button class="item" data-action="feedback" hidden>Feedback</button>
       <span class="divider" aria-hidden="true"></span>
@@ -732,7 +732,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     draft?.clear();
     draft?.add(selected.range);
     forgetUsage();
-    titleNode.textContent = kind === "annotate" ? "Note" : kind === "quick" ? "Reply" : kind === "dispatch" ? "Dispatch" : kind === "feedback" ? "Feedback" : "Draft";
+    titleNode.textContent = kind === "annotate" ? "Note" : kind === "quick" ? "Reply" : kind === "dispatch" ? "Spawn" : kind === "feedback" ? "Feedback" : "Draft";
     targetList.hidden = true;
     candidatesNode.innerHTML = "";
     showField(noteField, kind === "annotate");
@@ -836,7 +836,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     dispatchPresetId = matched?.id ?? null;
     presetList.innerHTML = "";
     if (presets.length === 0) {
-      emptyHint(presetList, "Dispatch 指令", "或打开开关，也可以直接写一句话");
+      emptyHint(presetList, "Spawn 指令", "或打开开关，也可以直接写一句话");
     } else {
       for (const preset of presets) {
         presetList.appendChild(
