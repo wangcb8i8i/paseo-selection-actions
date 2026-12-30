@@ -125,7 +125,7 @@ const PREVIEW_DEBOUNCE_MS = 250;
 const POPOVER_CSS = `
 .panel { position: fixed; display: none; }
 .panel[data-mode] { display: flex; flex-direction: column; }
-.toolbar { display: flex; align-items: center; gap: 2px; padding: 4px; }
+.toolbar { display: flex; align-items: center; gap: 2px; width: max-content; padding: 4px; }
 .divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--colors-border-accent); }
 .toolbar .icon-button { width: 28px; height: 28px; }
 .view { display: none; }
@@ -135,7 +135,7 @@ const POPOVER_CSS = `
 .panel[data-mode="prompt"] .view[data-view="toolbar"],
 .panel[data-mode="dispatch"] .view[data-view="toolbar"],
 .panel[data-mode="feedback"] .view[data-view="toolbar"] { display: block; }
-.panel:not([data-mode="toolbar"]) .view[data-view="card"] { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: min(420px, calc(100vw - 16px)); border-top: 1px solid var(--colors-border); }
+.panel:not([data-mode="toolbar"]) .view[data-view="card"] { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: min(420px, var(--pa-card-max-width, calc(100vw - 16px))); max-height: var(--pa-card-max-height, none); overflow-y: auto; border-top: 1px solid var(--colors-border); }
 .panel[data-mode="annotation"] .view[data-view="card"] { border-top: none; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -269,7 +269,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const handoffDivider = root.querySelector('[data-role="handoff-divider"]') as DomElement;
   const promptButton = root.querySelector('[data-action="prompt"]') as DomButton;
   const promptDivider = root.querySelector('[data-role="prompt-divider"]') as DomElement;
-  const toolbarView = root.querySelector('[data-view="toolbar"]') as DomElement;
+  const toolbarBar = root.querySelector(".toolbar") as DomElement;
   const cardView = root.querySelector('[data-view="card"]') as DomElement;
   const replyButton = root.querySelector('[data-action="quick"]') as DomButton;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
@@ -372,22 +372,22 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     if (mode.kind === "hidden") return;
     if (mode.kind === "annotation") {
       const rect = annotationAnchor?.() ?? null;
+      panel.style.setProperty("--pa-card-max-width", "calc(100vw - 16px)");
+      panel.style.setProperty("--pa-card-max-height", "none");
       if (rect) place(rect, "below", "end");
       return;
     }
     const rect = liveSelectionRect(mode.selected);
-    const width = panel.offsetWidth;
-    const height = panel.offsetHeight;
-    const toolbarWidth = toolbarView.offsetWidth;
-    const toolbarHeight = toolbarView.offsetHeight;
+    const toolbarWidth = toolbarBar.offsetWidth;
+    const toolbarHeight = toolbarBar.offsetHeight;
     const { innerWidth, innerHeight } = web.window;
     const toolbarLeft = rect.left + rect.width / 2 - toolbarWidth / 2;
-    const left = clamp(toolbarLeft, GAP, innerWidth - width - GAP);
+    const left = clamp(toolbarLeft, GAP, innerWidth - toolbarWidth - GAP);
     const aboveTop = rect.top - toolbarHeight - GAP;
     const belowTop = rect.bottom + GAP;
-    const fitsAbove = aboveTop >= GAP;
-    const fitsBelow = belowTop + height <= innerHeight - GAP;
-    const top = clamp(fitsAbove || !fitsBelow ? aboveTop : belowTop, GAP, innerHeight - height - GAP);
+    const top = clamp(aboveTop >= GAP ? aboveTop : belowTop, GAP, innerHeight - toolbarHeight - GAP);
+    panel.style.setProperty("--pa-card-max-width", `${Math.round(Math.max(200, innerWidth - left - GAP))}px`);
+    panel.style.setProperty("--pa-card-max-height", `${Math.round(Math.max(120, innerHeight - GAP - top - toolbarHeight))}px`);
     panel.style.setProperty("left", `${Math.round(left)}px`);
     panel.style.setProperty("top", `${Math.round(top)}px`);
   };
