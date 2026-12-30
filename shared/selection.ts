@@ -1,5 +1,5 @@
 /**
- * The selection unit shared by annotations, quick replies, drafts and dispatches:
+ * The selection unit shared by annotations, quick replies, drafts and spawns:
  * where a passage sits, what it says, and how to recognise it again. Pure types
  * and functions, no DOM and no React Native.
  */

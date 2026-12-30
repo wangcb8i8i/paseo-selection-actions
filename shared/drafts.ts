@@ -5,7 +5,7 @@ import { z } from "zod";
 export const cardDraftSchema = z.object({
   note: z.string(),
   prompt: z.string(),
-  dispatch: z.string(),
+  spawn: z.string(),
   feedback: z.string().default(""),
   instructionId: z.string().nullable(),
   candidates: z.array(z.string()),

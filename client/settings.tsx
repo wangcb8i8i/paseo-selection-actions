@@ -131,7 +131,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
         label: preset.label.trim(),
         text: preset.text.trim(),
         inReply: preset.inReply,
-        inDispatch: preset.inDispatch,
+        inSpawn: preset.inSpawn,
       })),
       instructions: values.instructions.map((instruction) => ({
         id: instruction.id,
@@ -169,7 +169,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     if (turns !== null) update({ ...values, context: { turns } });
   };
 
-  const editPreset = (id: string, patch: Partial<Pick<InstructionPreset, "label" | "text" | "inReply" | "inDispatch">>) =>
+  const editPreset = (id: string, patch: Partial<Pick<InstructionPreset, "label" | "text" | "inReply" | "inSpawn">>) =>
     update({ ...values, presets: values.presets.map((preset) => (preset.id === id ? { ...preset, ...patch } : preset)) });
 
   const movePreset = (index: number, delta: number) => {
@@ -275,8 +275,8 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
                     theme={theme}
                     label="Spawn"
                     accessibilityLabel="出现在 Spawn"
-                    value={preset.inDispatch}
-                    onValueChange={(inDispatch) => editPreset(preset.id, { inDispatch })}
+                    value={preset.inSpawn}
+                    onValueChange={(inSpawn) => editPreset(preset.id, { inSpawn })}
                   />
                 </View>
               </View>
@@ -292,7 +292,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
             onPress={() =>
               update({
                 ...values,
-                presets: [...values.presets, { id: newId("preset"), label: "", text: "", inReply: true, inDispatch: true }],
+                presets: [...values.presets, { id: newId("preset"), label: "", text: "", inReply: true, inSpawn: true }],
               })
             }
           />

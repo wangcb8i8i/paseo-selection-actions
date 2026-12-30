@@ -179,7 +179,7 @@ export class AnnotationStore {
 const EMPTY_DRAFT: CardDraft = {
   note: "",
   prompt: "",
-  dispatch: "",
+  spawn: "",
   feedback: "",
   instructionId: null,
   candidates: [],

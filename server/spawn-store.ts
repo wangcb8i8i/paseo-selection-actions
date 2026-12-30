@@ -4,11 +4,11 @@ import { join } from "node:path";
 import { z } from "zod";
 
 const stateDir = join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "selection-actions");
-const filePath = join(stateDir, "dispatch.json");
+const filePath = join(stateDir, "spawn.json");
 
 const watermarkSchema = z.object({ epoch: z.string(), seq: z.number().int().nonnegative() });
 
-export const dispatchLinkSchema = z.object({
+export const spawnLinkSchema = z.object({
   parentAgentId: z.string().min(1),
   childAgentId: z.string().min(1),
   provider: z.string().min(1),
@@ -18,21 +18,21 @@ export const dispatchLinkSchema = z.object({
   lastInstruction: z.string().default(""),
   updatedAt: z.string(),
 });
-export type DispatchLink = z.infer<typeof dispatchLinkSchema>;
+export type SpawnLink = z.infer<typeof spawnLinkSchema>;
 
-const fileSchema = z.object({ version: z.literal(1), links: z.array(dispatchLinkSchema) });
+const fileSchema = z.object({ version: z.literal(1), links: z.array(spawnLinkSchema) });
 
-/** One reusable dispatch child per parent conversation, kept across reloads and restarts. */
-export class DispatchLinkStore {
-  private loaded: Promise<Map<string, DispatchLink>> | null = null;
+/** One reusable spawn child per parent conversation, kept across reloads and restarts. */
+export class SpawnLinkStore {
+  private loaded: Promise<Map<string, SpawnLink>> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
-  async get(parentAgentId: string): Promise<DispatchLink | null> {
+  async get(parentAgentId: string): Promise<SpawnLink | null> {
     const all = await this.load();
     return all.get(parentAgentId) ?? null;
   }
 
-  async parentOf(childAgentId: string): Promise<DispatchLink | null> {
+  async parentOf(childAgentId: string): Promise<SpawnLink | null> {
     const all = await this.load();
     for (const link of all.values()) {
       if (link.childAgentId === childAgentId) return link;
@@ -77,7 +77,7 @@ export class DispatchLinkStore {
   restore(
     parentAgentId: string,
     childAgentId: string,
-    watermark: DispatchLink["watermark"],
+    watermark: SpawnLink["watermark"],
     instruction: string,
   ): Promise<void> {
     return this.mutate((all) => {
@@ -92,7 +92,7 @@ export class DispatchLinkStore {
     });
   }
 
-  private mutate(change: (all: Map<string, DispatchLink>) => void): Promise<void> {
+  private mutate(change: (all: Map<string, SpawnLink>) => void): Promise<void> {
     const next = this.queue.then(async () => {
       const all = await this.load();
       change(all);
@@ -102,7 +102,7 @@ export class DispatchLinkStore {
     return next;
   }
 
-  private load(): Promise<Map<string, DispatchLink>> {
+  private load(): Promise<Map<string, SpawnLink>> {
     this.loaded ??= readAll().catch((error: unknown) => {
       this.loaded = null;
       throw error;
@@ -111,7 +111,7 @@ export class DispatchLinkStore {
   }
 }
 
-async function readAll(): Promise<Map<string, DispatchLink>> {
+async function readAll(): Promise<Map<string, SpawnLink>> {
   let raw: string;
   try {
     raw = await readFile(filePath, "utf8");
@@ -123,7 +123,7 @@ async function readAll(): Promise<Map<string, DispatchLink>> {
   return new Map(parsed.links.map((link) => [link.parentAgentId, link]));
 }
 
-async function persist(all: Map<string, DispatchLink>): Promise<void> {
+async function persist(all: Map<string, SpawnLink>): Promise<void> {
   await mkdir(stateDir, { recursive: true, mode: 0o700 });
   const temporary = `${filePath}.${process.pid}.tmp`;
   const body: z.infer<typeof fileSchema> = { version: 1, links: [...all.values()] };

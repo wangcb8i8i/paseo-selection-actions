@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 import type { Annotation } from "../shared/annotations";
 import { generatePromptRpc } from "../shared/prompt";
 import { contextPreviewRpc } from "../shared/preview";
-import { dispatchParentRpc, dispatchRpc, handoffRpc } from "../shared/dispatch";
+import { spawnParentRpc, spawnRpc, handoffRpc } from "../shared/spawn";
 import { selectionFieldsOf } from "../shared/selection";
 import { selectionSettings, settingsSchema, type SettingsValues } from "../shared/settings";
 import { sendQueued } from "./actions";
@@ -91,8 +91,8 @@ export function installWebSelectionActions(
         formatQuickReply(text, selectionFieldsOf(passage)),
       );
     },
-    async dispatch(passage: Passage, targetAgentId: string, instruction: string) {
-      await client.rpc(dispatchRpc, {
+    async spawn(passage: Passage, targetAgentId: string, instruction: string) {
+      await client.rpc(spawnRpc, {
         parentAgentId: targetAgentId,
         instruction,
         selection: {
@@ -101,8 +101,8 @@ export function installWebSelectionActions(
         },
       });
     },
-    async isDispatchChild(agentId: string): Promise<boolean> {
-      const result = await client.rpc(dispatchParentRpc, { childAgentId: agentId });
+    async isSpawnChild(agentId: string): Promise<boolean> {
+      const result = await client.rpc(spawnParentRpc, { childAgentId: agentId });
       return result.parentAgentId !== null;
     },
     async handoff(passage: Passage, childAgentId: string, comment: string) {

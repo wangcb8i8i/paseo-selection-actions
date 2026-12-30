@@ -4,18 +4,18 @@ import { generatePromptRpc, PROMPT_LIMITS, type GeneratePromptInput } from "./sh
 import { contextPreviewRpc } from "./shared/preview";
 import { anchorMessageId } from "./shared/selection";
 import { testEndpointRpc } from "./shared/endpoint";
-import { dispatchParentRpc, dispatchRpc, handoffRpc } from "./shared/dispatch";
+import { spawnParentRpc, spawnRpc, handoffRpc } from "./shared/spawn";
 import { listAnnotations, removeAnnotations, saveAnnotations } from "./shared/annotations";
 import { listDrafts, removeDraft, saveDraft } from "./shared/drafts";
 import { SelectionUnitStore } from "./server/store";
-import { DispatchLinkStore } from "./server/dispatch-store";
-import { handoffToParent, previewDispatchTokens, startDispatch } from "./server/dispatch";
+import { SpawnLinkStore } from "./server/spawn-store";
+import { handoffToParent, previewSpawnTokens, startSpawn } from "./server/spawn";
 import { readRecentConversation } from "./server/context";
 import { buildMessages, estimateMessagesTokens, probeEndpoint, requestPrompt } from "./server/llm";
 
 export default function contribute(server: PluginServerContext) {
   const store = new SelectionUnitStore();
-  const links = new DispatchLinkStore();
+  const links = new SpawnLinkStore();
   const settings = server.registerSettings(selectionSettings);
 
   const draftMessages = async (
@@ -68,8 +68,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(contextPreviewRpc, async (input, context: PluginHandlerContext) => {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
-    if (input.kind === "dispatch") {
-      const tokens = await previewDispatchTokens(
+    if (input.kind === "spawn") {
+      const tokens = await previewSpawnTokens(
         { parentAgentId: input.agentId, instruction: input.instruction, selection: input.selection },
         { paseo: context.paseo, links, limits: state.values.context },
       );
@@ -78,17 +78,17 @@ export default function contribute(server: PluginServerContext) {
     const messages = await draftMessages(state.values, context.paseo, input);
     return { tokens: estimateMessagesTokens(messages) };
   });
-  server.handle(dispatchRpc, async (input, context: PluginHandlerContext) => {
+  server.handle(spawnRpc, async (input, context: PluginHandlerContext) => {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
-    return startDispatch(input, {
+    return startSpawn(input, {
       paseo: server.paseo,
       notifications: server.notifications,
       limits: state.values.context,
       links,
     });
   });
-  server.handle(dispatchParentRpc, async ({ childAgentId }) => {
+  server.handle(spawnParentRpc, async ({ childAgentId }) => {
     const link = await links.parentOf(childAgentId);
     return { parentAgentId: link?.parentAgentId ?? null };
   });

@@ -1,6 +1,6 @@
 import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { DISPATCH_HEADER, DISPATCH_INSTRUCTION_HEADING } from "../shared/dispatch";
+import { SPAWN_HEADER, SPAWN_INSTRUCTION_HEADING } from "../shared/spawn";
 import type { ContextLimits } from "../shared/settings";
 
 type Paseo = PluginHandlerContext["paseo"];
@@ -147,25 +147,25 @@ function anchorIndex(messages: readonly ContextMessage[], anchorMessageId: strin
   );
 }
 
-const DISPATCH_INSTRUCTION = `\n${DISPATCH_INSTRUCTION_HEADING}\n`;
+const SPAWN_INSTRUCTION = `\n${SPAWN_INSTRUCTION_HEADING}\n`;
 
-export interface DispatchFeedbackContext {
+export interface SpawnFeedbackContext {
   instruction: string | null;
   recent: string;
 }
 
 /**
- * Reads the task behind a selected message in a Dispatch child and the child's
- * messages after that task's dispatch prompt up through the selection: the last
+ * Reads the task behind a selected message in a Spawn child and the child's
+ * messages after that task's spawn prompt up through the selection: the last
  * Context-limit messages, plus the assistant reply right after a user selection.
  * A selection whose message cannot be found yields no background.
  */
-export async function readDispatchFeedbackContext(
+export async function readSpawnFeedbackContext(
   paseo: Paseo,
   agentId: string,
   messageId: string | null,
   limits: ContextLimits,
-): Promise<DispatchFeedbackContext> {
+): Promise<SpawnFeedbackContext> {
   try {
     const handle = paseo.agents.ref(agentId);
     const timeline = handle.timeline;
@@ -184,7 +184,7 @@ export async function readDispatchFeedbackContext(
     while (pages < MAX_ANCHOR_PAGES && oldest.hasOlder && oldest.startCursor) {
       const loaded = toMessages(chunks.flat(), cwd);
       const at = anchorIndex(loaded, messageId);
-      if (at >= 0 && dispatchIndexBefore(loaded, at) >= 0) break;
+      if (at >= 0 && spawnIndexBefore(loaded, at) >= 0) break;
       try {
         const older = await timeline.refetch({
           direction: "before",
@@ -203,8 +203,8 @@ export async function readDispatchFeedbackContext(
     const messages = toMessages(chunks.flat(), cwd);
     const at = anchorIndex(messages, messageId);
     if (at < 0) return { instruction: null, recent: "" };
-    const boundary = dispatchIndexBefore(messages, at);
-    const instruction = boundary >= 0 ? dispatchInstructionIn(messages[boundary]!.text) : null;
+    const boundary = spawnIndexBefore(messages, at);
+    const instruction = boundary >= 0 ? spawnInstructionIn(messages[boundary]!.text) : null;
     const anchor = messages[at]!;
     const start = boundary >= 0 ? boundary + 1 : 0;
     const base = messages.slice(start, at + 1);
@@ -222,20 +222,20 @@ export async function readDispatchFeedbackContext(
   }
 }
 
-function dispatchIndexBefore(messages: readonly ContextMessage[], at: number): number {
+function spawnIndexBefore(messages: readonly ContextMessage[], at: number): number {
   for (let index = at; index >= 0; index -= 1) {
     const message = messages[index]!;
     if (message.role !== "user") continue;
-    if (dispatchInstructionIn(message.text)) return index;
+    if (spawnInstructionIn(message.text)) return index;
   }
   return -1;
 }
 
-function dispatchInstructionIn(text: string): string | null {
-  if (!text.includes(DISPATCH_HEADER)) return null;
-  const at = text.lastIndexOf(DISPATCH_INSTRUCTION);
+function spawnInstructionIn(text: string): string | null {
+  if (!text.includes(SPAWN_HEADER)) return null;
+  const at = text.lastIndexOf(SPAWN_INSTRUCTION);
   if (at < 0) return null;
-  const instruction = text.slice(at + DISPATCH_INSTRUCTION.length).trim();
+  const instruction = text.slice(at + SPAWN_INSTRUCTION.length).trim();
   return instruction || null;
 }
 

@@ -3,21 +3,21 @@ import { z } from "zod";
 import { escapeEnvelopeText, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
-export const DISPATCH_CHILD_TITLE = "Spawn";
-export const DISPATCH_HEADER = "用户在会话里选中了一段内容，并给你派了这个任务。";
-export const DISPATCH_INSTRUCTION_HEADING = "【用户的指令】";
+export const SPAWN_CHILD_TITLE = "Spawn";
+export const SPAWN_HEADER = "用户在会话里选中了一段内容，并给你派了这个任务。";
+export const SPAWN_INSTRUCTION_HEADING = "【用户的指令】";
 
-export const dispatchStatusSchema = z.enum(["done", "error"]);
-export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;
+export const spawnStatusSchema = z.enum(["done", "error"]);
+export type SpawnStatus = z.infer<typeof spawnStatusSchema>;
 
-export const dispatchSelectionSchema = selectionFieldsSchema.extend({
+export const spawnSelectionSchema = selectionFieldsSchema.extend({
   label: z.string().nullable(),
 });
-export type DispatchSelection = z.infer<typeof dispatchSelectionSchema>;
+export type SpawnSelection = z.infer<typeof spawnSelectionSchema>;
 
-export const dispatchResultSchema = z.object({
+export const spawnResultSchema = z.object({
   jobId: z.string().min(1),
-  status: dispatchStatusSchema,
+  status: spawnStatusSchema,
   instruction: z.string().min(1),
   selectionExcerpt: z.string(),
   label: z.string().nullable(),
@@ -25,14 +25,14 @@ export const dispatchResultSchema = z.object({
   childAgentId: z.string().min(1),
   createdAt: z.string(),
 });
-export type DispatchResult = z.infer<typeof dispatchResultSchema>;
+export type SpawnResult = z.infer<typeof spawnResultSchema>;
 
-export const dispatchRpc = defineRpc({
-  name: "selection-actions.dispatch",
+export const spawnRpc = defineRpc({
+  name: "selection-actions.spawn",
   input: z.object({
     parentAgentId: z.string().min(1),
     instruction: z.string().min(1),
-    selection: dispatchSelectionSchema,
+    selection: spawnSelectionSchema,
   }),
   output: z.object({
     jobId: z.string().min(1),
@@ -40,20 +40,20 @@ export const dispatchRpc = defineRpc({
     title: z.string().min(1),
   }),
 });
-export type DispatchInput = z.infer<typeof dispatchRpc.input>;
-export type DispatchOutput = z.infer<typeof dispatchRpc.output>;
+export type SpawnInput = z.infer<typeof spawnRpc.input>;
+export type SpawnOutput = z.infer<typeof spawnRpc.output>;
 
-export const dispatchParentRpc = defineRpc({
-  name: "selection-actions.dispatch.parent",
+export const spawnParentRpc = defineRpc({
+  name: "selection-actions.spawn.parent",
   input: z.object({ childAgentId: z.string().min(1) }),
   output: z.object({ parentAgentId: z.string().min(1).nullable() }),
 });
 
 export const handoffRpc = defineRpc({
-  name: "selection-actions.dispatch.handoff",
+  name: "selection-actions.spawn.handoff",
   input: z.object({
     childAgentId: z.string().min(1),
-    selection: dispatchSelectionSchema,
+    selection: spawnSelectionSchema,
     comment: z.string().default(""),
   }),
   output: z.object({}),
@@ -64,7 +64,7 @@ const HANDOFF_RECENT_HEADING = "【子会话对话摘录（仅用于理解下面
 
 /** Wraps a passage handed back to the parent so it arrives with its origin, task, and child context attached. */
 export function formatHandoffPrompt(input: {
-  selection: DispatchSelection;
+  selection: SpawnSelection;
   instruction: string;
   recent?: string;
   comment?: string;
@@ -83,7 +83,7 @@ export function formatHandoffPrompt(input: {
   ].join("\n");
 }
 
-function escapeSelection(selection: DispatchSelection): DispatchSelection {
+function escapeSelection(selection: SpawnSelection): SpawnSelection {
   const anchor =
     selection.anchor?.kind === "file"
       ? { ...selection.anchor, path: escapeEnvelopeText(selection.anchor.path).replace(/"/g, "&quot;") }
@@ -97,12 +97,12 @@ function escapeSelection(selection: DispatchSelection): DispatchSelection {
 }
 
 const MAX_LISTED_FILES = 12;
-const DISPATCH_RECENT_HEADING =
+const SPAWN_RECENT_HEADING =
   "【父会话对话摘录（仅用于理解上下文，不要复述；可能与你之前收到的内容重复，也可能不全或不是最新）】";
-const DISPATCH_FILES_HEADING = "【父会话改动过的文件（仅作定位参考，可能不全，也可能不含命令行里的改动）】";
+const SPAWN_FILES_HEADING = "【父会话改动过的文件（仅作定位参考，可能不全，也可能不含命令行里的改动）】";
 
-export function formatDispatchPrompt(input: {
-  selection: DispatchSelection;
+export function formatSpawnPrompt(input: {
+  selection: SpawnSelection;
   instruction: string;
   recent: string;
   reused?: boolean;
@@ -112,17 +112,17 @@ export function formatDispatchPrompt(input: {
   if (input.reused) {
     sections.push("【提示】这是一个新的独立任务；除非用户的指令明确提到之前的内容，否则不要沿用之前任务与结论。");
   }
-  sections.push(DISPATCH_HEADER);
+  sections.push(SPAWN_HEADER);
   const recent = input.recent.trim();
   if (recent) {
-    sections.push(`${DISPATCH_RECENT_HEADING}\n${recent}`);
+    sections.push(`${SPAWN_RECENT_HEADING}\n${recent}`);
   }
   const files = (input.changedFiles ?? []).filter((file) => file.trim().length > 0);
   if (files.length > 0) {
     const shown = files.slice(0, MAX_LISTED_FILES).join("、");
     const more = files.length > MAX_LISTED_FILES ? ` 等共 ${files.length} 个文件` : "";
-    sections.push(`${DISPATCH_FILES_HEADING}\n${shown}${more}`);
+    sections.push(`${SPAWN_FILES_HEADING}\n${shown}${more}`);
   }
-  sections.push(formatBlock(input.selection), `${DISPATCH_INSTRUCTION_HEADING}\n${input.instruction.trim()}`);
+  sections.push(formatBlock(input.selection), `${SPAWN_INSTRUCTION_HEADING}\n${input.instruction.trim()}`);
   return sections.join("\n\n");
 }

@@ -1,36 +1,36 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHandlerContext, PluginNotifications } from "@getpaseo/plugin/server";
 import {
-  DISPATCH_CHILD_TITLE,
-  formatDispatchPrompt,
+  SPAWN_CHILD_TITLE,
+  formatSpawnPrompt,
   formatHandoffPrompt,
-  type DispatchInput,
-  type DispatchOutput,
-  type DispatchResult,
-  type DispatchSelection,
+  type SpawnInput,
+  type SpawnOutput,
+  type SpawnResult,
+  type SpawnSelection,
   type HandoffInput,
-} from "../shared/dispatch";
+} from "../shared/spawn";
 import { excerpt } from "../shared/format";
 import { anchorMessageId } from "../shared/selection";
 import type { ContextLimits } from "../shared/settings";
 import { estimateTokens } from "../shared/token";
 import {
   readConversationAfter,
-  readDispatchFeedbackContext,
+  readSpawnFeedbackContext,
   readRecentConversationWithWatermark,
   type TimelineWatermark,
 } from "./context";
-import type { DispatchLinkStore } from "./dispatch-store";
+import type { SpawnLinkStore } from "./spawn-store";
 
 type Paseo = PluginHandlerContext["paseo"];
 type AgentHandle = ReturnType<Paseo["agents"]["ref"]>;
 type RunOutcome = Awaited<ReturnType<AgentHandle["run"]>>;
 
-export interface DispatchRuntime {
+export interface SpawnRuntime {
   paseo: Paseo;
   notifications: PluginNotifications;
   limits: ContextLimits;
-  links: DispatchLinkStore;
+  links: SpawnLinkStore;
 }
 
 interface Job {
@@ -38,18 +38,18 @@ interface Job {
   child: AgentHandle;
   parentAgentId: string;
   instruction: string;
-  selection: DispatchSelection;
+  selection: SpawnSelection;
   anchorId: string | null;
   created: boolean;
-  runtime: DispatchRuntime;
+  runtime: SpawnRuntime;
 }
 
 const queues = new Map<string, Promise<void>>();
 const parentLocks = new Map<string, Promise<void>>();
 const PERMISSION_POLL_MS = 1000;
 
-export function startDispatch(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
-  return withParentLock(input.parentAgentId, () => startDispatchLocked(input, runtime));
+export function startSpawn(input: SpawnInput, runtime: SpawnRuntime): Promise<SpawnOutput> {
+  return withParentLock(input.parentAgentId, () => startSpawnLocked(input, runtime));
 }
 
 function withParentLock<Result>(parentAgentId: string, work: () => Promise<Result>): Promise<Result> {
@@ -66,7 +66,7 @@ function withParentLock<Result>(parentAgentId: string, work: () => Promise<Resul
   return next;
 }
 
-async function startDispatchLocked(input: DispatchInput, runtime: DispatchRuntime): Promise<DispatchOutput> {
+async function startSpawnLocked(input: SpawnInput, runtime: SpawnRuntime): Promise<SpawnOutput> {
   const { paseo } = runtime;
   const target = await resolveTarget(input.parentAgentId, runtime);
   const { snapshot, model, provider, cwd } = target;
@@ -81,7 +81,7 @@ async function startDispatchLocked(input: DispatchInput, runtime: DispatchRuntim
         thinkingOptionId: snapshot.thinkingOptionId ?? undefined,
       },
       cwd,
-      title: DISPATCH_CHILD_TITLE,
+      title: SPAWN_CHILD_TITLE,
     });
   }
 
@@ -94,7 +94,7 @@ async function startDispatchLocked(input: DispatchInput, runtime: DispatchRuntim
       cwd,
     });
   } catch (error) {
-    console.error("[selection-actions] could not persist dispatch link", error);
+    console.error("[selection-actions] could not persist spawn link", error);
   }
 
   const jobId = randomUUID();
@@ -111,12 +111,12 @@ async function startDispatchLocked(input: DispatchInput, runtime: DispatchRuntim
       runtime,
     }),
   );
-  return { jobId, childAgentId: childHandle.id, title: DISPATCH_CHILD_TITLE };
+  return { jobId, childAgentId: childHandle.id, title: SPAWN_CHILD_TITLE };
 }
 
-export async function previewDispatchTokens(
-  input: DispatchInput,
-  runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
+export async function previewSpawnTokens(
+  input: SpawnInput,
+  runtime: Pick<SpawnRuntime, "paseo" | "links" | "limits">,
 ): Promise<number> {
   const target = await resolveTarget(input.parentAgentId, runtime);
   const reused = target.child !== null;
@@ -127,7 +127,7 @@ export async function previewDispatchTokens(
     anchorMessageId(input.selection.anchor),
     reused ? target.previous?.watermark ?? null : null,
   );
-  const prompt = formatDispatchPrompt({
+  const prompt = formatSpawnPrompt({
     selection: input.selection,
     instruction: input.instruction,
     recent: background.recent,
@@ -139,7 +139,7 @@ export async function previewDispatchTokens(
 
 async function resolveTarget(
   parentAgentId: string,
-  runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
+  runtime: Pick<SpawnRuntime, "paseo" | "links" | "limits">,
 ) {
   const { paseo } = runtime;
   const parent = paseo.agents.ref(parentAgentId);
@@ -203,7 +203,7 @@ async function buildPrompt(job: Job): Promise<BuiltPrompt> {
     link?.watermark ?? null,
   );
   const reused = !job.created;
-  const text = formatDispatchPrompt({
+  const text = formatSpawnPrompt({
     selection: job.selection,
     instruction: job.instruction,
     recent: background.recent,
@@ -231,7 +231,7 @@ async function liveChild(paseo: Paseo, childAgentId: string): Promise<AgentHandl
 function enqueue(childAgentId: string, work: () => Promise<void>): void {
   const previous = queues.get(childAgentId) ?? Promise.resolve();
   const next = previous.then(work).catch((error: unknown) => {
-    console.error("[selection-actions] dispatch job failed", error);
+    console.error("[selection-actions] spawn job failed", error);
   });
   queues.set(childAgentId, next);
   void next.then(() => {
@@ -240,7 +240,7 @@ function enqueue(childAgentId: string, work: () => Promise<void>): void {
 }
 
 async function settle(job: Job): Promise<void> {
-  let result: DispatchResult;
+  let result: SpawnResult;
   try {
     result = await runJob(job);
   } catch (error) {
@@ -249,12 +249,12 @@ async function settle(job: Job): Promise<void> {
   await deliver(result, job.runtime);
 }
 
-async function runJob(job: Job): Promise<DispatchResult> {
+async function runJob(job: Job): Promise<SpawnResult> {
   const prepared = await buildPrompt(job);
   try {
     await job.runtime.links.commit(job.parentAgentId, job.child.id, prepared.watermark, job.instruction);
   } catch (error) {
-    console.error("[selection-actions] could not commit the dispatch watermark", error);
+    console.error("[selection-actions] could not commit the spawn watermark", error);
   }
   let outcome: RunOutcome;
   try {
@@ -269,7 +269,7 @@ async function runJob(job: Job): Promise<DispatchResult> {
         prepared.before.instruction,
       );
     } catch (rollbackError) {
-      console.error("[selection-actions] could not roll back the dispatch watermark", rollbackError);
+      console.error("[selection-actions] could not roll back the spawn watermark", rollbackError);
     }
     throw error;
   }
@@ -325,11 +325,11 @@ async function announcePermission(
     await job.runtime.notifications.send({
       title: `Spawn 等待授权：${excerpt(job.instruction, 20)}`,
       body: `${detail}批准后会自动接着跑，完成后会再发通知。`,
-      key: `dispatch:${job.jobId}:permission:${first?.id ?? "pending"}`,
+      key: `spawn:${job.jobId}:permission:${first?.id ?? "pending"}`,
       data: { childAgentId: job.child.id },
     });
   } catch (error) {
-    console.error("[selection-actions] could not notify dispatch permission", error);
+    console.error("[selection-actions] could not notify spawn permission", error);
   }
   return ids;
 }
@@ -370,7 +370,7 @@ function baseOf(job: Job) {
   };
 }
 
-function buildResult(job: Job, outcome: RunOutcome): DispatchResult {
+function buildResult(job: Job, outcome: RunOutcome): SpawnResult {
   const base = baseOf(job);
   if (outcome.status === "idle") {
     return { ...base, status: "done", result: outcome.lastMessage?.trim() || "（子 agent 没有返回文本）" };
@@ -383,35 +383,35 @@ function buildResult(job: Job, outcome: RunOutcome): DispatchResult {
   };
 }
 
-function errorResult(job: Job, message: string): DispatchResult {
+function errorResult(job: Job, message: string): SpawnResult {
   return { ...baseOf(job), status: "error", result: message || "Spawn 失败" };
 }
 
-async function deliver(result: DispatchResult, runtime: DispatchRuntime): Promise<void> {
+async function deliver(result: SpawnResult, runtime: SpawnRuntime): Promise<void> {
   try {
     await runtime.notifications.send({
       title: notificationTitle(result),
       body: excerpt(result.result, 140),
-      key: `dispatch:${result.jobId}`,
+      key: `spawn:${result.jobId}`,
       data: { childAgentId: result.childAgentId },
     });
   } catch (error) {
-    console.error("[selection-actions] could not notify dispatch result", error);
+    console.error("[selection-actions] could not notify spawn result", error);
   }
 }
 
-function notificationTitle(result: DispatchResult): string {
+function notificationTitle(result: SpawnResult): string {
   const prefix = result.status === "done" ? "Spawn 完成" : "Spawn 失败";
   return `${prefix}：${excerpt(result.instruction, 20)}`;
 }
 
 export async function handoffToParent(
   input: HandoffInput,
-  runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
+  runtime: Pick<SpawnRuntime, "paseo" | "links" | "limits">,
 ): Promise<void> {
   const link = await runtime.links.parentOf(input.childAgentId);
   if (!link) throw new Error("当前会话不是 Spawn 子会话，无法交给父会话");
-  const context = await readDispatchFeedbackContext(
+  const context = await readSpawnFeedbackContext(
     runtime.paseo,
     input.childAgentId,
     anchorMessageId(input.selection.anchor),
