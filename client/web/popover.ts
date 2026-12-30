@@ -270,6 +270,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const promptButton = root.querySelector('[data-action="prompt"]') as DomButton;
   const promptDivider = root.querySelector('[data-role="prompt-divider"]') as DomElement;
   const toolbarBar = root.querySelector(".toolbar") as DomElement;
+  const cardView = root.querySelector('[data-view="card"]') as DomElement;
   const replyButton = root.querySelector('[data-action="quick"]') as DomButton;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
 
@@ -420,7 +421,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
 
   const inQuickHoverZone = (x: number, y: number): boolean => {
     const within = (rect: DomRect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-    return within(replyButton.getBoundingClientRect()) || within(panel.getBoundingClientRect());
+    return within(replyButton.getBoundingClientRect()) || within(cardView.getBoundingClientRect());
   };
 
   const releaseCard = () => {
@@ -1159,7 +1160,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     if (hoverTimer !== 0) return;
     hoverTimer = web.window.setTimeout(() => {
       hoverTimer = 0;
-      if (quickHover) hide();
+      if (mode.kind === "quick" && quickHover) showToolbar(mode.selected);
     }, HOVER_MS);
   };
   const onHoverPointerMove: DomListener = (raw) => {
