@@ -1,6 +1,6 @@
 {
   "name": "selection-actions",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Paseo plugin: annotate, quick-reply to, or draft prompts from text selected in a chat or file tab.",
   "license": "MIT",
   "keywords": [
