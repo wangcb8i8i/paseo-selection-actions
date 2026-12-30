@@ -181,7 +181,7 @@ const POPOVER_CSS = `
 .error:empty { display: none; }
 .error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); overflow-wrap: anywhere; }
 .usage:empty { display: none; }
-.usage { font-size: 11px; color: var(--colors-foreground-muted); }
+.usage { font-size: 11px; color: var(--colors-foreground-muted); margin-right: auto; align-self: center; }
 .divider[hidden] { display: none; }
 button[hidden] { display: none; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -234,15 +234,15 @@ const MARKUP = `
     </div>
     <div class="section" data-section="feedback"><slot name="feedback"></slot></div>
     <div class="error" role="alert" data-role="error"></div>
-    <div class="usage" data-role="usage"></div>
     <div class="actions">
+      <div class="usage" data-role="usage"></div>
       <button class="action ghost" data-action="remove" hidden>删除</button>
       <button class="action ghost" data-action="cancel">取消</button>
       <button class="action outline" data-action="submit">加入</button>
       <button class="action default" data-action="send-note" hidden>发送</button>
       <button class="action default" data-action="generate" hidden>生成</button>
       <button class="action default" data-action="dispatch-go" hidden>派发</button>
-      <button class="action default" data-action="feedback-go" hidden>发送</button>
+      <button class="action default" data-action="feedback-go" hidden>发回父会话</button>
     </div>
   </div>
 </div>
@@ -469,7 +469,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   };
 
   const showUsage = (tokens: number) => {
-    usageNode.textContent = `≈ ${tokens} token`;
+    usageNode.textContent = `将发送约 ${tokens} token`;
   };
 
   const clearUsageTimer = () => {
@@ -695,6 +695,13 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     return entry;
   };
 
+  const emptyHint = (container: DomElement, what: string, tail = "") => {
+    const line = web.document.createElement("div");
+    line.setAttribute("class", "option-static");
+    line.textContent = `还没有可用的 ${what}，去「设置 → 选区动作」里添加${tail}`;
+    container.appendChild(line);
+  };
+
   const renderTargetRow = (selected: Selected) => {
     const { passage } = selected;
     if (passage.source !== "file") {
@@ -800,10 +807,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     const replies = values.presets.filter((preset) => preset.inReply);
     quickList.innerHTML = "";
     if (replies.length === 0) {
-      const empty = web.document.createElement("div");
-      empty.textContent = "还没有用于 Reply 的指令，去「设置 → 选区动作」里添加或打开开关";
-      empty.setAttribute("class", "option-static");
-      quickList.appendChild(empty);
+      emptyHint(quickList, "Reply 指令", "或打开开关");
       placePanel();
       return;
     }
@@ -832,10 +836,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     dispatchPresetId = matched?.id ?? null;
     presetList.innerHTML = "";
     if (presets.length === 0) {
-      const line = web.document.createElement("div");
-      line.setAttribute("class", "option-static");
-      line.textContent = "还没有用于 Dispatch 的指令，去「设置 → 选区动作」里添加或打开开关，或直接写一句话";
-      presetList.appendChild(line);
+      emptyHint(presetList, "Dispatch 指令", "或打开开关，也可以直接写一句话");
     } else {
       for (const preset of presets) {
         presetList.appendChild(
@@ -857,10 +858,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     if (!values || mode.kind !== "prompt") return;
     instructionList.innerHTML = "";
     if (values.instructions.length === 0) {
-      const line = web.document.createElement("div");
-      line.setAttribute("class", "option-static");
-      line.textContent = "还没有指令模板，去「设置 → 选区动作」里添加";
-      instructionList.appendChild(line);
+      emptyHint(instructionList, "Draft 指令模板");
     } else {
       for (const item of values.instructions) {
         instructionList.appendChild(
