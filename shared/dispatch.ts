@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { escapeEnvelopeText, excerpt, formatBlock } from "./format";
+import { escapeEnvelopeText, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
 export const DISPATCH_CHILD_TITLE = "Dispatch";
@@ -64,11 +64,11 @@ export function formatHandoffPrompt(input: {
   instruction: string;
   comment?: string;
 }): string {
-  const task = escapeEnvelopeText(excerpt(input.instruction, 40)).replace(/"/g, "&quot;");
-  const taskAttribute = task.trim() ? ` task="${task}"` : "";
+  const task = input.instruction.trim();
   const comment = escapeEnvelopeText((input.comment ?? "").trim());
   return [
-    `<side-chat-feedback from="Dispatch 子会话"${taskAttribute}>`,
+    `<side-chat-feedback from="Dispatch 子会话">`,
+    ...(task ? [`<task>${escapeEnvelopeText(task)}</task>`] : []),
     "以下内容由用户从子会话中选中后交给你，是一段引用：",
     "",
     formatBlock({ ...escapeSelection(input.selection), comment }),
