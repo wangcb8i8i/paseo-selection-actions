@@ -115,7 +115,7 @@ type Mode =
 const GAP = 8;
 /** How long a keyboard or touch selection must hold still before the toolbar shows. */
 const SELECTION_SETTLE_MS = 300;
-/** How long the copy button shows its check before the toolbar closes. */
+/** How long a copy button shows its check; the toolbar closes when it ends. */
 const COPY_CONFIRM_MS = 700;
 /** Hover dwell before the Reply card opens or closes. */
 const HOVER_MS = 100;
@@ -172,8 +172,11 @@ const POPOVER_CSS = `
 .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--colors-foreground-muted); cursor: pointer; user-select: none; }
 .check input { margin: 0; accent-color: var(--colors-accent); }
 .candidates { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
-.candidate { display: block; width: 100%; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; border-radius: 6px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground); font: inherit; line-height: 20px; }
-.candidate:hover:not(:disabled) { background: var(--colors-surface2); }
+.candidate { position: relative; border-radius: 6px; border: 1px solid var(--colors-border); background: var(--colors-surface1); color: var(--colors-foreground); }
+.candidate:hover { background: var(--colors-surface2); }
+.candidate-text { display: block; width: 100%; justify-content: flex-start; gap: 0; padding: 8px 36px 8px 8px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 20px; border: none; border-radius: 6px; background: transparent; color: inherit; }
+.candidate-copy { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--colors-foreground-muted); }
+.candidate-copy:hover:not(:disabled) { background: var(--colors-surface1); color: var(--colors-foreground); }
 .error:empty { display: none; }
 .error { font-size: 12px; line-height: 16px; color: var(--colors-destructive); overflow-wrap: anywhere; }
 .usage:empty { display: none; }
@@ -447,11 +450,21 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const renderCandidate = (text: string) => {
     candidatesNode.innerHTML = "";
     if (!text.trim()) return;
+    const block = web.document.createElement("div");
+    block.setAttribute("class", "candidate");
     const entry = web.document.createElement("button") as DomButton;
-    entry.setAttribute("class", "candidate");
+    entry.setAttribute("class", "candidate-text");
     entry.setAttribute("data-action", "candidate");
     entry.textContent = text;
-    candidatesNode.appendChild(entry);
+    const copyNode = web.document.createElement("button") as DomButton;
+    copyNode.setAttribute("class", "candidate-copy");
+    copyNode.setAttribute("data-action", "copy-candidate");
+    copyNode.setAttribute("title", "复制");
+    copyNode.setAttribute("aria-label", "复制生成的 prompt");
+    copyNode.innerHTML = icon("copy");
+    block.appendChild(entry);
+    block.appendChild(copyNode);
+    candidatesNode.appendChild(block);
   };
 
   const showUsage = (tokens: number) => {
@@ -1128,6 +1141,19 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       if (id) sendReply(id);
     },
     candidate: (pressed) => chooseCandidate(pressed),
+    "copy-candidate": (pressed) => {
+      const text = pressed.parentElement?.querySelector(".candidate-text")?.textContent?.trim() ?? "";
+      if (!text) return;
+      copyText(text).then(
+        () => {
+          pressed.innerHTML = icon("check");
+          web.window.setTimeout(() => {
+            if (pressed.isConnected) pressed.innerHTML = icon("copy");
+          }, COPY_CONFIRM_MS);
+        },
+        (cause: unknown) => logError("Could not copy the generated prompt", cause),
+      );
+    },
   };
 
   const onPanelPointerDown: DomListener = (event) => {
