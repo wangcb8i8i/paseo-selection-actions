@@ -64,6 +64,7 @@ button:focus-visible { border-color: var(--colors-border-accent); }
   color: var(--colors-foreground);
 }
 .item:hover:not(:disabled), .item:focus-visible { background: var(--colors-surface2); }
+.item[data-selected="true"] { background: var(--colors-surface2); border-color: var(--colors-accent); }
 .icon-button {
   width: 28px;
   height: 28px;

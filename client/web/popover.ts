@@ -137,7 +137,8 @@ const POPOVER_CSS = `
 .panel[data-mode="feedback"] .view[data-view="toolbar"] { display: block; }
 .panel:not([data-mode="toolbar"]) .view[data-view="card"] { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: min(420px, var(--pa-card-max-width, calc(100vw - 16px))); max-height: var(--pa-card-max-height, none); overflow-y: auto; border-top: 1px solid var(--colors-border); }
 .panel[data-mode="annotation"] .view[data-view="card"] { border-top: none; }
-.header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.header { display: none; align-items: center; justify-content: space-between; gap: 8px; }
+.panel[data-mode="annotation"] .header { display: flex; }
 .title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .close { width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--colors-foreground-muted); }
 .section { display: none; }
@@ -567,6 +568,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     applyThemeTokens(host, reference);
     errorNode.textContent = "";
     panel.setAttribute("data-mode", kind);
+    for (const action of ["annotate", "quick", "prompt", "dispatch", "feedback"]) {
+      const tab = button(action);
+      const selected = action === kind;
+      tab.setAttribute("data-selected", String(selected));
+      tab.setAttribute("aria-pressed", String(selected));
+    }
   };
 
   const setDraftVisible = (visible: boolean) => {
