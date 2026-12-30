@@ -16,7 +16,7 @@ import type { ContextLimits } from "../shared/settings";
 import { estimateTokens } from "../shared/token";
 import {
   readConversationAfter,
-  readDispatchInstructionAt,
+  readDispatchFeedbackContext,
   readRecentConversationWithWatermark,
   type TimelineWatermark,
 } from "./context";
@@ -407,14 +407,20 @@ function notificationTitle(result: DispatchResult): string {
 
 export async function handoffToParent(
   input: HandoffInput,
-  runtime: Pick<DispatchRuntime, "paseo" | "links">,
+  runtime: Pick<DispatchRuntime, "paseo" | "links" | "limits">,
 ): Promise<void> {
   const link = await runtime.links.parentOf(input.childAgentId);
   if (!link) throw new Error("当前会话不是 Dispatch 子会话，无法交给父会话");
-  const task = (await readDispatchInstructionAt(runtime.paseo, input.childAgentId, anchorMessageId(input.selection.anchor))) ?? "";
+  const context = await readDispatchFeedbackContext(
+    runtime.paseo,
+    input.childAgentId,
+    anchorMessageId(input.selection.anchor),
+    runtime.limits,
+  );
   const text = formatHandoffPrompt({
     selection: input.selection,
-    instruction: task,
+    instruction: context.instruction ?? "",
+    recent: context.recent,
     comment: input.comment,
   });
   await runtime.paseo.agents.ref(link.parentAgentId).send(text, { activeTurnBehavior: "queue" });

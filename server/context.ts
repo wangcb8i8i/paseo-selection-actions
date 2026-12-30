@@ -149,25 +149,35 @@ function anchorIndex(messages: readonly ContextMessage[], anchorMessageId: strin
 const DISPATCH_HEADER = "用户在会话里选中了一段内容，并给你派了这个任务。";
 const DISPATCH_INSTRUCTION = "\n【用户的指令】\n";
 
-/** The dispatch instruction behind a message in a Dispatch child, read from the child's own timeline. */
-export async function readDispatchInstructionAt(
+export interface DispatchFeedbackContext {
+  instruction: string | null;
+  recent: string;
+}
+
+/**
+ * Reads the task behind a selected message in a Dispatch child and the child's
+ * messages after that task's dispatch prompt up through the selection, capped at
+ * the context limit. A user message as the selection also pulls in the assistant
+ * reply right after it.
+ */
+export async function readDispatchFeedbackContext(
   paseo: Paseo,
   agentId: string,
   messageId: string | null,
-): Promise<string | null> {
-  if (!messageId) return null;
+  limits: ContextLimits,
+): Promise<DispatchFeedbackContext> {
   try {
-    const timeline = paseo.agents.ref(agentId).timeline;
+    const handle = paseo.agents.ref(agentId);
+    const timeline = handle.timeline;
+    const cwd = handle.current()?.cwd ?? "";
     const first = await timeline.refetch({ direction: "tail", limit: PAGE_LIMIT, projection: "projected" });
     const chunks: Array<typeof first.entries> = [first.entries];
     let oldest = first;
     let pages = 1;
-    while (
-      pages < MAX_ANCHOR_PAGES &&
-      oldest.hasOlder &&
-      oldest.startCursor &&
-      anchorIndex(toMessages(chunks.flat(), ""), messageId) < 0
-    ) {
+    while (pages < MAX_ANCHOR_PAGES && oldest.hasOlder && oldest.startCursor) {
+      const loaded = toMessages(chunks.flat(), "");
+      const at = messageId === null ? -1 : anchorIndex(loaded, messageId);
+      if (at >= 0 && dispatchIndexBefore(loaded, at) >= 0) break;
       try {
         const older = await timeline.refetch({
           direction: "before",
@@ -183,19 +193,38 @@ export async function readDispatchInstructionAt(
         break;
       }
     }
-    const messages = toMessages(chunks.flat(), "");
-    const at = anchorIndex(messages, messageId);
-    if (at < 0) return null;
-    for (let index = at; index >= 0; index -= 1) {
-      const message = messages[index]!;
-      if (message.role !== "user") continue;
-      const instruction = dispatchInstructionIn(message.text);
-      if (instruction) return instruction;
+    const messages = toMessages(chunks.flat(), cwd);
+    const running = sessionRunning(paseo, agentId);
+    const at = messageId === null ? -1 : anchorIndex(messages, messageId);
+    if (at < 0) {
+      return { instruction: null, recent: composeRecentConversation(messages, oldest.hasOlder, limits, running) };
     }
-    return null;
+    const boundary = dispatchIndexBefore(messages, at);
+    const instruction = boundary >= 0 ? dispatchInstructionIn(messages[boundary]!.text) : null;
+    const anchor = messages[at]!;
+    const start = boundary >= 0 ? boundary + 1 : 0;
+    const base = messages.slice(start, at + 1);
+    const visible = base.slice(-limits.turns);
+    const reply =
+      anchor.role === "user" && messages[at + 1]?.role === "assistant" ? [messages[at + 1]!] : [];
+    if (visible.length + reply.length === 0) return { instruction, recent: "" };
+    const includeOlder = base.length > visible.length || start > 0 || oldest.hasOlder;
+    return {
+      instruction,
+      recent: formatRecentConversation(prepareMessages([...visible, ...reply]), includeOlder, running),
+    };
   } catch {
-    return null;
+    return { instruction: null, recent: "" };
   }
+}
+
+function dispatchIndexBefore(messages: readonly ContextMessage[], at: number): number {
+  for (let index = at; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "user") continue;
+    if (dispatchInstructionIn(message.text)) return index;
+  }
+  return -1;
 }
 
 function dispatchInstructionIn(text: string): string | null {
@@ -372,7 +401,13 @@ export function composeRecentConversation(
   running = false,
 ): string {
   if (messages.length === 0) return "";
-  const selected: PreparedMessage[] = messages.slice(-limits.turns).map((message) => ({
+  const selected = prepareMessages(messages.slice(-limits.turns));
+  const includeOlder = hasOlderTimeline || messages.length > selected.length;
+  return formatRecentConversation(selected, includeOlder, running);
+}
+
+function prepareMessages(messages: readonly ContextMessage[]): PreparedMessage[] {
+  return messages.map((message) => ({
     role: message.role,
     skippedBefore: message.skippedBefore,
     body:
@@ -380,8 +415,6 @@ export function composeRecentConversation(
         ? HOST_AUTO_NOTICE_PLACEHOLDER
         : normalizeMessageText(message.text, message.images),
   }));
-  const includeOlder = hasOlderTimeline || messages.length > selected.length;
-  return formatRecentConversation(selected, includeOlder, running);
 }
 
 function isHostAutoNotice(raw: string): boolean {

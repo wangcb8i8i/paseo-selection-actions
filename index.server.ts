@@ -93,7 +93,9 @@ export default function contribute(server: PluginServerContext) {
     return { parentAgentId: link?.parentAgentId ?? null };
   });
   server.handle(handoffRpc, async (input, context: PluginHandlerContext) => {
-    await handoffToParent(input, { paseo: context.paseo, links });
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
+    await handoffToParent(input, { paseo: context.paseo, links, limits: state.values.context });
     return {};
   });
 
