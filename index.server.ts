@@ -1,6 +1,6 @@
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
 import { pickInstruction, selectionSettings, type SettingsValues } from "./shared/settings";
-import { generatePromptRpc, type GeneratePromptInput } from "./shared/prompt";
+import { generatePromptRpc, PROMPT_LIMITS, type GeneratePromptInput } from "./shared/prompt";
 import { contextPreviewRpc } from "./shared/preview";
 import { anchorMessageId } from "./shared/selection";
 import { testEndpointRpc } from "./shared/endpoint";
@@ -94,8 +94,8 @@ export default function contribute(server: PluginServerContext) {
   });
   server.handle(handoffRpc, async (input, context: PluginHandlerContext) => {
     const state = await settings.read();
-    if (state.status !== "ready") throw new Error(`设置不可用：${state.error}`);
-    await handoffToParent(input, { paseo: context.paseo, links, limits: state.values.context });
+    const limits = state.status === "ready" ? state.values.context : { turns: PROMPT_LIMITS.contextTurns };
+    await handoffToParent(input, { paseo: context.paseo, links, limits });
     return {};
   });
 

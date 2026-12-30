@@ -1,5 +1,6 @@
 import { isAbsolute, normalize, relative, resolve, sep } from "node:path";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
+import { DISPATCH_HEADER, DISPATCH_INSTRUCTION_HEADING } from "../shared/dispatch";
 import type { ContextLimits } from "../shared/settings";
 
 type Paseo = PluginHandlerContext["paseo"];
@@ -146,8 +147,7 @@ function anchorIndex(messages: readonly ContextMessage[], anchorMessageId: strin
   );
 }
 
-const DISPATCH_HEADER = "用户在会话里选中了一段内容，并给你派了这个任务。";
-const DISPATCH_INSTRUCTION = "\n【用户的指令】\n";
+const DISPATCH_INSTRUCTION = `\n${DISPATCH_INSTRUCTION_HEADING}\n`;
 
 export interface DispatchFeedbackContext {
   instruction: string | null;
@@ -156,9 +156,9 @@ export interface DispatchFeedbackContext {
 
 /**
  * Reads the task behind a selected message in a Dispatch child and the child's
- * messages after that task's dispatch prompt up through the selection, capped at
- * the context limit. A user message as the selection also pulls in the assistant
- * reply right after it.
+ * messages after that task's dispatch prompt up through the selection: the last
+ * Context-limit messages, plus the assistant reply right after a user selection.
+ * A selection whose message cannot be found yields no background.
  */
 export async function readDispatchFeedbackContext(
   paseo: Paseo,
@@ -173,10 +173,17 @@ export async function readDispatchFeedbackContext(
     const first = await timeline.refetch({ direction: "tail", limit: PAGE_LIMIT, projection: "projected" });
     const chunks: Array<typeof first.entries> = [first.entries];
     let oldest = first;
+    const running = sessionRunning(paseo, agentId);
+    if (messageId === null) {
+      return {
+        instruction: null,
+        recent: composeRecentConversation(toMessages(chunks.flat(), cwd), oldest.hasOlder, limits, running),
+      };
+    }
     let pages = 1;
     while (pages < MAX_ANCHOR_PAGES && oldest.hasOlder && oldest.startCursor) {
-      const loaded = toMessages(chunks.flat(), "");
-      const at = messageId === null ? -1 : anchorIndex(loaded, messageId);
+      const loaded = toMessages(chunks.flat(), cwd);
+      const at = anchorIndex(loaded, messageId);
       if (at >= 0 && dispatchIndexBefore(loaded, at) >= 0) break;
       try {
         const older = await timeline.refetch({
@@ -194,11 +201,8 @@ export async function readDispatchFeedbackContext(
       }
     }
     const messages = toMessages(chunks.flat(), cwd);
-    const running = sessionRunning(paseo, agentId);
-    const at = messageId === null ? -1 : anchorIndex(messages, messageId);
-    if (at < 0) {
-      return { instruction: null, recent: composeRecentConversation(messages, oldest.hasOlder, limits, running) };
-    }
+    const at = anchorIndex(messages, messageId);
+    if (at < 0) return { instruction: null, recent: "" };
     const boundary = dispatchIndexBefore(messages, at);
     const instruction = boundary >= 0 ? dispatchInstructionIn(messages[boundary]!.text) : null;
     const anchor = messages[at]!;
@@ -208,7 +212,7 @@ export async function readDispatchFeedbackContext(
     const reply =
       anchor.role === "user" && messages[at + 1]?.role === "assistant" ? [messages[at + 1]!] : [];
     if (visible.length + reply.length === 0) return { instruction, recent: "" };
-    const includeOlder = base.length > visible.length || start > 0 || oldest.hasOlder;
+    const includeOlder = base.length > visible.length || oldest.hasOlder;
     return {
       instruction,
       recent: formatRecentConversation(prepareMessages([...visible, ...reply]), includeOlder, running),

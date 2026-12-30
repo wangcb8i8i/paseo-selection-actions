@@ -4,6 +4,8 @@ import { escapeEnvelopeText, formatBlock } from "./format";
 import { selectionFieldsSchema } from "./selection";
 
 export const DISPATCH_CHILD_TITLE = "Dispatch";
+export const DISPATCH_HEADER = "用户在会话里选中了一段内容，并给你派了这个任务。";
+export const DISPATCH_INSTRUCTION_HEADING = "【用户的指令】";
 
 export const dispatchStatusSchema = z.enum(["done", "error"]);
 export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;
@@ -110,7 +112,7 @@ export function formatDispatchPrompt(input: {
   if (input.reused) {
     sections.push("【提示】这是一个新的独立任务；除非用户的指令明确提到之前的内容，否则不要沿用之前任务与结论。");
   }
-  sections.push("用户在会话里选中了一段内容，并给你派了这个任务。");
+  sections.push(DISPATCH_HEADER);
   const recent = input.recent.trim();
   if (recent) {
     sections.push(`${DISPATCH_RECENT_HEADING}\n${recent}`);
@@ -121,6 +123,6 @@ export function formatDispatchPrompt(input: {
     const more = files.length > MAX_LISTED_FILES ? ` 等共 ${files.length} 个文件` : "";
     sections.push(`${DISPATCH_FILES_HEADING}\n${shown}${more}`);
   }
-  sections.push(formatBlock(input.selection), `【用户的指令】\n${input.instruction.trim()}`);
+  sections.push(formatBlock(input.selection), `${DISPATCH_INSTRUCTION_HEADING}\n${input.instruction.trim()}`);
   return sections.join("\n\n");
 }
