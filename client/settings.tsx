@@ -15,9 +15,8 @@ import { testEndpointRpc } from "../shared/endpoint";
 import {
   CONTEXT_LIMIT_BOUNDS,
   selectionSettings,
-  type DispatchPreset,
+  type InstructionPreset,
   type InstructionTemplate,
-  type QuickReply,
   type SettingsValues,
 } from "../shared/settings";
 
@@ -115,27 +114,23 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
       : { revision: settings.revision, turns: String(values.context.turns) };
   const turnsLimit = parseLimit(texts.turns, CONTEXT_LIMIT_BOUNDS.turns);
 
-  const repliesInvalid = values.replies.some((reply) => reply.text.trim().length === 0);
-  const dispatchInvalid = values.dispatchPresets.some((preset) => preset.text.trim().length === 0);
+  const presetsInvalid = values.presets.some((preset) => preset.text.trim().length === 0);
   const instructionsInvalid = values.instructions.some(
     (instruction) => instruction.name.trim().length === 0 || instruction.body.trim().length === 0,
   );
   const skeletonsInvalid = values.skeletons.system.trim().length === 0 || values.skeletons.user.trim().length === 0;
   const contextInvalid = turnsLimit === null;
-  const invalid = repliesInvalid || dispatchInvalid || instructionsInvalid || skeletonsInvalid || contextInvalid;
+  const invalid = presetsInvalid || instructionsInvalid || skeletonsInvalid || contextInvalid;
 
   const save = async () => {
     if (!dirty || invalid || settings.saving) return;
     const cleaned: SettingsValues = {
-      replies: values.replies.map((reply) => ({
-        id: reply.id,
-        label: reply.label.trim(),
-        text: reply.text.trim(),
-      })),
-      dispatchPresets: values.dispatchPresets.map((preset) => ({
+      presets: values.presets.map((preset) => ({
         id: preset.id,
         label: preset.label.trim(),
         text: preset.text.trim(),
+        inReply: preset.inReply,
+        inDispatch: preset.inDispatch,
       })),
       instructions: values.instructions.map((instruction) => ({
         id: instruction.id,
@@ -173,35 +168,17 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     if (turns !== null) update({ ...values, context: { turns } });
   };
 
-  const editReply = (id: string, patch: Partial<Pick<QuickReply, "label" | "text">>) =>
-    update({ ...values, replies: values.replies.map((reply) => (reply.id === id ? { ...reply, ...patch } : reply)) });
+  const editPreset = (id: string, patch: Partial<Pick<InstructionPreset, "label" | "text" | "inReply" | "inDispatch">>) =>
+    update({ ...values, presets: values.presets.map((preset) => (preset.id === id ? { ...preset, ...patch } : preset)) });
 
-  const moveReply = (index: number, delta: number) => {
+  const movePreset = (index: number, delta: number) => {
     const target = index + delta;
-    if (target < 0 || target >= values.replies.length) return;
-    const next = [...values.replies];
+    if (target < 0 || target >= values.presets.length) return;
+    const next = [...values.presets];
     const [item] = next.splice(index, 1);
     if (!item) return;
     next.splice(target, 0, item);
-    update({ ...values, replies: next });
-  };
-
-  const editDispatchPreset = (id: string, patch: Partial<Pick<DispatchPreset, "label" | "text">>) =>
-    update({
-      ...values,
-      dispatchPresets: values.dispatchPresets.map((preset) =>
-        preset.id === id ? { ...preset, ...patch } : preset,
-      ),
-    });
-
-  const moveDispatchPreset = (index: number, delta: number) => {
-    const target = index + delta;
-    if (target < 0 || target >= values.dispatchPresets.length) return;
-    const next = [...values.dispatchPresets];
-    const [item] = next.splice(index, 1);
-    if (!item) return;
-    next.splice(target, 0, item);
-    update({ ...values, dispatchPresets: next });
+    update({ ...values, presets: next });
   };
 
   const editInstruction = (id: string, patch: Partial<Pick<InstructionTemplate, "name" | "body">>) =>
@@ -233,94 +210,26 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
   return (
     <>
       <SettingsSection
-        title="快捷回复"
-        info="选中文字后，工具条的「Reply」会按这里的顺序列出。点其中一条，会把它的「发送内容」连同选中原文一并排队发给当前会话。"
+        title="指令预设"
+        info="选中文字后，「Reply」按这里的顺序列出开了「出现在 Reply」的条目，点一下连同选中原文立即发给当前会话；「Dispatch」列出开了「出现在 Dispatch」的条目，点一下填入输入框，再点「派发」派出子 agent。每条可以分别开关，新增条目默认两边都出现。"
       >
         <SettingsCard>
-          {values.replies.length === 0 ? (
-            <SettingsRow label="还没有快捷回复" hint="点下面的「新增」添加一条" />
+          {values.presets.length === 0 ? (
+            <SettingsRow label="还没有指令预设" hint="点下面的「新增」添加一条" />
           ) : (
-            values.replies.map((reply, index) => (
-              <View key={reply.id} style={rowStyle(theme, index)}>
+            values.presets.map((preset, index) => (
+              <View key={preset.id} style={rowStyle(theme, index)}>
                 <TextInput
-                  value={reply.label}
-                  onChangeText={(label) => editReply(reply.id, { label })}
-                  placeholder="按钮文字（留空则显示发送内容）"
+                  value={preset.label}
+                  onChangeText={(label) => editPreset(preset.id, { label })}
+                  placeholder="按钮文字（留空则显示指令文本）"
                   placeholderTextColor={theme.colors.foregroundMuted}
                   accessibilityLabel="按钮文字"
                   style={inputStyle(theme)}
                 />
                 <TextInput
-                  value={reply.text}
-                  onChangeText={(text) => editReply(reply.id, { text })}
-                  placeholder="发送内容"
-                  placeholderTextColor={theme.colors.foregroundMuted}
-                  accessibilityLabel="发送内容"
-                  style={inputStyle(theme)}
-                />
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <RowButton
-                    theme={theme}
-                    label="上移"
-                    accessibilityLabel={`把第 ${index + 1} 条上移`}
-                    disabled={index === 0}
-                    onPress={() => moveReply(index, -1)}
-                  />
-                  <RowButton
-                    theme={theme}
-                    label="下移"
-                    accessibilityLabel={`把第 ${index + 1} 条下移`}
-                    disabled={index === values.replies.length - 1}
-                    onPress={() => moveReply(index, 1)}
-                  />
-                  <RowButton
-                    theme={theme}
-                    label="删除"
-                    accessibilityLabel={`删除第 ${index + 1} 条`}
-                    danger
-                    onPress={() =>
-                      update({ ...values, replies: values.replies.filter((item) => item.id !== reply.id) })
-                    }
-                  />
-                </View>
-              </View>
-            ))
-          )}
-          {repliesInvalid ? (
-            <SettingsRow label="有发送内容为空的条目" error="每条快捷回复都需要填写「发送内容」" />
-          ) : null}
-          <SettingsAction
-            label="新增一条"
-            actionLabel="新增"
-            disabled={settings.saving}
-            onPress={() =>
-              update({ ...values, replies: [...values.replies, { id: newId("reply"), label: "", text: "" }] })
-            }
-          />
-        </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection
-        title="Dispatch"
-        info="选中文字后，工具条的「Dispatch」卡片顶部会按这里的顺序列出胶囊。点一条会把它填入下方输入框，再点「派发」派出子 agent。卡片底部显示本次提示的估算大小（≈ N token）。完成或等待授权时发通知；派发出来的子会话里选中文字会多一个「Feedback」，可以补充一句后把选区块发给父会话。"
-      >
-        <SettingsCard>
-          {values.dispatchPresets.length === 0 ? (
-            <SettingsRow label="还没有 Dispatch 预设" hint="点下面的「新增」添加一条，或直接在卡片里写一句话" />
-          ) : (
-            values.dispatchPresets.map((preset, index) => (
-              <View key={preset.id} style={rowStyle(theme, index)}>
-                <TextInput
-                  value={preset.label}
-                  onChangeText={(label) => editDispatchPreset(preset.id, { label })}
-                  placeholder="胶囊文字（留空则显示指令）"
-                  placeholderTextColor={theme.colors.foregroundMuted}
-                  accessibilityLabel="胶囊文字"
-                  style={inputStyle(theme)}
-                />
-                <TextInput
                   value={preset.text}
-                  onChangeText={(text) => editDispatchPreset(preset.id, { text })}
+                  onChangeText={(text) => editPreset(preset.id, { text })}
                   placeholder="指令文本"
                   placeholderTextColor={theme.colors.foregroundMuted}
                   accessibilityLabel="指令文本"
@@ -328,19 +237,33 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
                   style={[inputStyle(theme), { minHeight: 64, textAlignVertical: "top" as const }]}
                 />
                 <View style={{ flexDirection: "row", gap: 8 }}>
+                  <ToggleButton
+                    theme={theme}
+                    label="出现在 Reply"
+                    value={preset.inReply}
+                    onPress={() => editPreset(preset.id, { inReply: !preset.inReply })}
+                  />
+                  <ToggleButton
+                    theme={theme}
+                    label="出现在 Dispatch"
+                    value={preset.inDispatch}
+                    onPress={() => editPreset(preset.id, { inDispatch: !preset.inDispatch })}
+                  />
+                </View>
+                <View style={{ flexDirection: "row", gap: 8 }}>
                   <RowButton
                     theme={theme}
                     label="上移"
                     accessibilityLabel={`把第 ${index + 1} 条上移`}
                     disabled={index === 0}
-                    onPress={() => moveDispatchPreset(index, -1)}
+                    onPress={() => movePreset(index, -1)}
                   />
                   <RowButton
                     theme={theme}
                     label="下移"
                     accessibilityLabel={`把第 ${index + 1} 条下移`}
-                    disabled={index === values.dispatchPresets.length - 1}
-                    onPress={() => moveDispatchPreset(index, 1)}
+                    disabled={index === values.presets.length - 1}
+                    onPress={() => movePreset(index, 1)}
                   />
                   <RowButton
                     theme={theme}
@@ -348,18 +271,15 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
                     accessibilityLabel={`删除第 ${index + 1} 条`}
                     danger
                     onPress={() =>
-                      update({
-                        ...values,
-                        dispatchPresets: values.dispatchPresets.filter((item) => item.id !== preset.id),
-                      })
+                      update({ ...values, presets: values.presets.filter((item) => item.id !== preset.id) })
                     }
                   />
                 </View>
               </View>
             ))
           )}
-          {dispatchInvalid ? (
-            <SettingsRow label="有指令为空的预设" error="每条 Dispatch 预设都需要填写「指令文本」" />
+          {presetsInvalid ? (
+            <SettingsRow label="有指令为空的预设" error="每条指令预设都需要填写「指令文本」" />
           ) : null}
           <SettingsAction
             label="新增一条"
@@ -368,7 +288,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
             onPress={() =>
               update({
                 ...values,
-                dispatchPresets: [...values.dispatchPresets, { id: newId("dispatch"), label: "", text: "" }],
+                presets: [...values.presets, { id: newId("preset"), label: "", text: "", inReply: true, inDispatch: true }],
               })
             }
           />
@@ -575,7 +495,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           {saveAction}
           <SettingsAction
             label="恢复默认"
-            hint="恢复成内置的快捷回复、Dispatch 预设、一套默认指令、默认消息骨架、6 条上下文限制和空的端点"
+            hint="恢复成内置的指令预设、一套默认指令、默认消息骨架、6 条上下文限制和空的端点"
             actionLabel="恢复默认"
             disabled={settings.saving}
             onPress={() => void restore()}
@@ -662,6 +582,36 @@ function RowButton({ theme, label, accessibilityLabel, disabled, danger, onPress
     >
       <Text style={{ color: danger ? theme.colors.statusDanger : theme.colors.foreground, fontSize: 13 }}>
         {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+interface ToggleButtonProps {
+  theme: Theme;
+  label: string;
+  value: boolean;
+  onPress(): void;
+}
+
+function ToggleButton({ theme, label, value, onPress }: ToggleButtonProps) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: value ? theme.colors.accent : theme.colors.border,
+        backgroundColor: pressed ? theme.colors.surface2 : value ? theme.colors.surface2 : theme.colors.surface1,
+      })}
+    >
+      <Text style={{ color: value ? theme.colors.foreground : theme.colors.foregroundMuted, fontSize: 13 }}>
+        {value ? `✓ ${label}` : label}
       </Text>
     </Pressable>
   );

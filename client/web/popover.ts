@@ -12,7 +12,7 @@
 import { copyText } from "@getpaseo/plugin/client/ui";
 import type { Annotation } from "../../shared/annotations";
 import { selectionKey, type SelectionFields } from "../../shared/selection";
-import { replyLabel, type SettingsValues } from "../../shared/settings";
+import { isEndpointConfigured, presetLabel, type SettingsValues } from "../../shared/settings";
 import type { CardDraft, CardDraftStore, GenerationState } from "../store";
 import { logError } from "../log";
 import {
@@ -124,20 +124,19 @@ const PREVIEW_DEBOUNCE_MS = 250;
 
 const POPOVER_CSS = `
 .panel { position: fixed; display: none; }
-.panel[data-mode] { display: block; }
+.panel[data-mode] { display: flex; flex-direction: column; }
 .toolbar { display: flex; align-items: center; gap: 2px; padding: 4px; }
 .divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--colors-border-accent); }
 .toolbar .icon-button { width: 28px; height: 28px; }
 .view { display: none; }
-.panel[data-mode="toolbar"] .view[data-view="toolbar"] { display: block; }
-.panel[data-mode="quick"] .view[data-view="toolbar"] { display: block; }
-.panel:not([data-mode="toolbar"]) .view[data-view="card"] { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: min(420px, calc(100vw - 16px)); }
-.panel[data-mode="annotation"] .view[data-view="card"],
-.panel[data-mode="quick"] .view[data-view="card"],
-.panel[data-mode="prompt"] .view[data-view="card"],
-.panel[data-mode="dispatch"] .view[data-view="card"],
-.panel[data-mode="feedback"] .view[data-view="card"] { background: var(--colors-surface0); border-color: var(--colors-border); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18); }
-.panel[data-mode="quick"] .view[data-view="card"] { background: transparent; border-top: 1px solid var(--colors-border); border-radius: 0; box-shadow: none; }
+.panel[data-mode="toolbar"] .view[data-view="toolbar"],
+.panel[data-mode="annotate"] .view[data-view="toolbar"],
+.panel[data-mode="quick"] .view[data-view="toolbar"],
+.panel[data-mode="prompt"] .view[data-view="toolbar"],
+.panel[data-mode="dispatch"] .view[data-view="toolbar"],
+.panel[data-mode="feedback"] .view[data-view="toolbar"] { display: block; }
+.panel:not([data-mode="toolbar"]) .view[data-view="card"] { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: min(420px, calc(100vw - 16px)); border-top: 1px solid var(--colors-border); }
+.panel[data-mode="annotation"] .view[data-view="card"] { border-top: none; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .title { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .close { width: 24px; height: 24px; padding: 0; border-radius: 6px; color: var(--colors-foreground-muted); }
@@ -170,7 +169,6 @@ const POPOVER_CSS = `
 .option-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .option-static { font-size: 12px; color: var(--colors-foreground-muted); }
 .list { display: flex; flex-direction: column; }
-.pills-replies { max-height: 180px; }
 .check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--colors-foreground-muted); cursor: pointer; user-select: none; }
 .check input { margin: 0; accent-color: var(--colors-accent); }
 .candidates { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; overflow-x: hidden; }
@@ -200,8 +198,8 @@ const MARKUP = `
       <button class="item" data-action="annotate">Note</button>
       <span class="divider" aria-hidden="true"></span>
       <button class="item" data-action="quick">Reply</button>
-      <span class="divider" aria-hidden="true"></span>
-      <button class="item" data-action="prompt">Draft</button>
+      <span class="divider" data-role="prompt-divider" aria-hidden="true" hidden></span>
+      <button class="item" data-action="prompt" hidden>Draft</button>
       <span class="divider" aria-hidden="true"></span>
       <button class="item" data-action="dispatch">Dispatch</button>
       <span class="divider" data-role="handoff-divider" aria-hidden="true" hidden></span>
@@ -220,7 +218,7 @@ const MARKUP = `
       <div class="picker" data-role="target-list" hidden></div>
     </div>
     <div class="section" data-section="annotate"><slot name="note"></slot></div>
-    <div class="section" data-section="quick"><div class="pills pills-replies" data-role="quick-list"></div></div>
+    <div class="section" data-section="quick"><div class="pills" data-role="quick-list"></div></div>
     <div class="section" data-section="prompt">
       <div class="pills" data-role="instruction-list"></div>
       <slot name="prompt"></slot>
@@ -269,6 +267,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const copyButton = root.querySelector('[data-action="copy"]') as DomButton;
   const handoffButton = root.querySelector('[data-action="feedback"]') as DomButton;
   const handoffDivider = root.querySelector('[data-role="handoff-divider"]') as DomElement;
+  const promptButton = root.querySelector('[data-action="prompt"]') as DomButton;
+  const promptDivider = root.querySelector('[data-role="prompt-divider"]') as DomElement;
+  const cardView = root.querySelector('[data-view="card"]') as DomElement;
+  const replyButton = root.querySelector('[data-action="quick"]') as DomButton;
   const button = (action: string) => root.querySelector(`[data-action="${action}"]`) as DomButton;
 
   const setFieldStyle = (field: DomTextArea, entries: ReadonlyArray<readonly [string, string]>) => {
@@ -324,6 +326,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     previewUsage(PREVIEW_DEBOUNCE_MS);
   });
   dispatchField.addEventListener("input", () => {
+    dispatchPresetId = null;
+    syncDispatchPresetSelection();
     syncDispatchDisabled();
     persistDraft();
     previewUsage(PREVIEW_DEBOUNCE_MS);
@@ -343,11 +347,11 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   let pending = 0;
   let flashTimer = 0;
   let cardChat: DomElement | null = null;
-  let cardAnchor: { rect: () => DomRect | null; align: "center" | "end" } | null = null;
+  let annotationAnchor: (() => DomRect | null) | null = null;
   let targets: TargetInfo[] = [];
   let targetAgentId: string | null = null;
-  let repliesById = new Map<string, string>();
   let presetsById = new Map<string, string>();
+  let dispatchPresetId: string | null = null;
   let instructionId: string | null = null;
   let cardKey = "";
   let draftKey = "";
@@ -356,24 +360,16 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   let usageTimer = 0;
   let hoverTimer = 0;
   let quickHover = false;
-  let quickHoverRect: DomRect | null = null;
+  let draftCheckSerial = 0;
 
-  const placeCard = () => {
-    if (mode.kind === "quick") {
-      fitPanelInViewport();
+  const placePanel = () => {
+    if (mode.kind === "hidden") return;
+    if (mode.kind === "annotation") {
+      const rect = annotationAnchor?.() ?? null;
+      if (rect) place(rect, "below", "end");
       return;
     }
-    const rect = cardAnchor?.rect();
-    if (cardAnchor && rect) place(rect, "below", cardAnchor.align);
-  };
-
-  const fitPanelInViewport = () => {
-    const current = (property: string) => Number.parseFloat(panel.style.getPropertyValue(property)) || 0;
-    const { innerWidth, innerHeight } = web.window;
-    const left = clamp(current("left"), GAP, innerWidth - panel.offsetWidth - GAP);
-    const top = clamp(current("top"), GAP, innerHeight - panel.offsetHeight - GAP);
-    panel.style.setProperty("left", `${Math.round(left)}px`);
-    panel.style.setProperty("top", `${Math.round(top)}px`);
+    place(mode.selected.first, "above", "center");
   };
 
   const place = (anchor: DomRect, prefer: "above" | "below", align: "center" | "end") => {
@@ -405,7 +401,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
 
   const inQuickHoverZone = (x: number, y: number): boolean => {
     const within = (rect: DomRect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-    return (quickHoverRect !== null && within(quickHoverRect)) || within(panel.getBoundingClientRect());
+    return within(replyButton.getBoundingClientRect()) || within(cardView.getBoundingClientRect());
   };
 
   const releaseCard = () => {
@@ -516,12 +512,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     web.window.clearTimeout(flashTimer);
     clearHoverTimer();
     quickHover = false;
-    quickHoverRect = null;
+    draftCheckSerial += 1;
     const closing = mode;
     mode = { kind: "hidden" };
     releaseCard();
     cardChat = null;
-    cardAnchor = null;
+    annotationAnchor = null;
     draft?.clear();
     setBusy(false);
     noteField.value = "";
@@ -540,10 +536,28 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     panel.setAttribute("data-mode", kind);
   };
 
+  const setDraftVisible = (visible: boolean) => {
+    promptButton.hidden = !visible;
+    promptDivider.hidden = !visible;
+    if (mode.kind !== "hidden") placePanel();
+  };
+
+  const refreshDraftVisibility = () => {
+    const serial = ++draftCheckSerial;
+    void actions
+      .readSettings()
+      .then((values) => {
+        if (serial !== draftCheckSerial) return;
+        setDraftVisible(isEndpointConfigured(values.endpoint));
+      })
+      .catch(() => {
+        if (serial === draftCheckSerial) setDraftVisible(false);
+      });
+  };
+
   const showToolbar = (selected: Selected) => {
     clearHoverTimer();
     quickHover = false;
-    quickHoverRect = null;
     mode = { kind: "toolbar", selected };
     copyButton.innerHTML = icon("copy");
     handoffButton.hidden = true;
@@ -551,7 +565,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     handoffButton.textContent = "Feedback";
     handoffButton.disabled = false;
     selectMode("toolbar", selected.anchor);
-    place(selected.first, "above", "center");
+    placePanel();
+    refreshDraftVisibility();
     const { passage } = selected;
     if (passage.source === "chat" && passage.agentId) {
       const agentId = passage.agentId;
@@ -561,7 +576,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
           if (!isChild || mode.kind !== "toolbar" || mode.selected !== selected) return;
           handoffButton.hidden = false;
           handoffDivider.hidden = false;
-          place(selected.first, "above", "center");
+          placePanel();
         })
         .catch((cause: unknown) => logError("Could not check whether the chat is a dispatch child", cause));
     }
@@ -625,6 +640,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     attributes: Record<string, string>,
     label: string,
     selected: boolean,
+    title = label,
   ): DomButton => {
     const entry = web.document.createElement("button") as DomButton;
     entry.setAttribute("class", "pill");
@@ -635,7 +651,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     const text = web.document.createElement("span");
     text.textContent = label;
     entry.appendChild(text);
-    entry.title = label;
+    entry.title = title;
     return entry;
   };
 
@@ -658,7 +674,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const openCard = (kind: "annotate" | "quick" | "prompt" | "dispatch" | "feedback", selected: Selected, byHover = false) => {
     clearHoverTimer();
     quickHover = kind === "quick" && byHover;
-    if (!quickHover) quickHoverRect = null;
     releaseCard();
     cardSerial += 1;
     cardKey = `card-${cardSerial}`;
@@ -706,15 +721,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     button("cancel").hidden = false;
     removeButton.hidden = true;
     renderTargetRow(selected);
-    const { range } = selected;
-    cardAnchor = {
-      rect: () => {
-        const rects = range.getClientRects();
-        return rects.length > 0 ? rects[rects.length - 1]! : selected.last;
-      },
-      align: "center",
-    };
-    placeCard();
+    dispatchPresetId = null;
+    placePanel();
     if (kind === "annotate") noteField.focus({ preventScroll: true });
     if (kind === "prompt") promptField.focus({ preventScroll: true });
     if (kind === "feedback") feedbackField.focus({ preventScroll: true });
@@ -748,47 +756,60 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const fillQuickList = async () => {
     const values = await loadSettings();
     if (!values || mode.kind !== "quick") return;
-    repliesById = new Map(values.replies.map((reply) => [reply.id, reply.text]));
+    presetsById = new Map(values.presets.map((preset) => [preset.id, preset.text]));
+    const replies = values.presets.filter((preset) => preset.inReply);
     quickList.innerHTML = "";
-    if (values.replies.length === 0) {
+    if (replies.length === 0) {
       const empty = web.document.createElement("div");
-      empty.textContent = "还没有快捷回复，去「设置 → 选区动作」里添加";
+      empty.textContent = "还没有用于 Reply 的指令，去「设置 → 选区动作」里添加或打开开关";
       empty.setAttribute("class", "option-static");
       quickList.appendChild(empty);
+      placePanel();
       return;
     }
-    for (const reply of values.replies) {
-      const entry = web.document.createElement("button") as DomButton;
-      entry.setAttribute("class", "pill");
-      entry.setAttribute("data-action", "reply");
-      entry.setAttribute("data-reply-id", reply.id);
-      const text = web.document.createElement("span");
-      text.textContent = replyLabel(reply);
-      entry.appendChild(text);
-      entry.title = reply.text;
-      quickList.appendChild(entry);
+    for (const reply of replies) {
+      quickList.appendChild(
+        pillRow("reply", { "data-reply-id": reply.id }, presetLabel(reply), false, reply.text),
+      );
     }
-    placeCard();
+    placePanel();
+  };
+
+  const syncDispatchPresetSelection = () => {
+    for (const node of Array.from(presetList.querySelectorAll("button[data-preset-id]"))) {
+      const selected = node.getAttribute("data-preset-id") === dispatchPresetId;
+      node.setAttribute("data-selected", String(selected));
+      node.setAttribute("aria-pressed", String(selected));
+    }
   };
 
   const fillDispatchCard = async () => {
     const values = await loadSettings();
     if (!values || mode.kind !== "dispatch") return;
-    presetsById = new Map(values.dispatchPresets.map((preset) => [preset.id, preset.text]));
+    presetsById = new Map(values.presets.map((preset) => [preset.id, preset.text]));
+    const presets = values.presets.filter((preset) => preset.inDispatch);
+    const matched = presets.find((preset) => preset.text === dispatchField.value);
+    dispatchPresetId = matched?.id ?? null;
     presetList.innerHTML = "";
-    if (values.dispatchPresets.length === 0) {
+    if (presets.length === 0) {
       const line = web.document.createElement("div");
       line.setAttribute("class", "option-static");
-      line.textContent = "还没有 Dispatch 预设，去「设置 → 选区动作」里添加，或直接写一句话";
+      line.textContent = "还没有用于 Dispatch 的指令，去「设置 → 选区动作」里添加或打开开关，或直接写一句话";
       presetList.appendChild(line);
     } else {
-      for (const preset of values.dispatchPresets) {
+      for (const preset of presets) {
         presetList.appendChild(
-          pillRow("dispatch-preset", { "data-preset-id": preset.id }, replyLabel(preset), false),
+          pillRow(
+            "dispatch-preset",
+            { "data-preset-id": preset.id },
+            presetLabel(preset),
+            preset.id === dispatchPresetId,
+            preset.text,
+          ),
         );
       }
     }
-    placeCard();
+    placePanel();
   };
 
   const fillPromptCard = async () => {
@@ -807,7 +828,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
         );
       }
     }
-    placeCard();
+    placePanel();
   };
 
   const showAnnotation = (annotation: Annotation, anchor: () => DomRect | null, reference: DomElement) => {
@@ -834,8 +855,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     feedbackGoButton.hidden = true;
     targetRow.hidden = true;
     candidatesNode.innerHTML = "";
-    cardAnchor = { rect: anchor, align: "end" };
-    placeCard();
+    annotationAnchor = anchor;
+    placePanel();
     noteField.focus({ preventScroll: true });
     noteField.setSelectionRange(noteField.value.length, noteField.value.length);
   };
@@ -854,8 +875,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     return null;
   };
 
-  const toolbarSelected = (): Selected | null =>
-    mode.kind === "toolbar" || mode.kind === "quick" ? mode.selected : null;
+  const toolbarSelected = (): Selected | null => currentSelected();
 
   const submit = () => {
     const current = mode;
@@ -901,7 +921,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       showError("这个工作区还没有会话");
       return;
     }
-    const text = repliesById.get(replyId);
+    const text = presetsById.get(replyId);
     if (!text) return;
     void run(() => actions.quickReply(current.selected.passage, target, text));
   };
@@ -957,7 +977,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
         showUsage(result.tokens);
         drafts.update(draftKey, { candidates: [result.prompt], prompt: promptField.value });
         syncGenerateState();
-        placeCard();
+        placePanel();
       } catch (cause) {
         if (mode.kind === "prompt" && cardKey === key) showError(cause);
       }
@@ -978,13 +998,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   };
 
   const copy = () => {
-    const current = mode;
-    if (current.kind !== "toolbar" && current.kind !== "quick") return;
+    const selected = currentSelected();
+    if (!selected) return;
     const target = copyButton;
-    copyText(current.selected.passage.quote.trim()).then(
+    copyText(selected.passage.quote.trim()).then(
       () => {
         if (mode.kind === "toolbar") mode = { ...mode, copied: true };
-        else if (mode.kind !== "quick") return;
         target.innerHTML = icon("check");
         web.window.clearTimeout(flashTimer);
         flashTimer = web.window.setTimeout(hide, COPY_CONFIRM_MS);
@@ -1013,8 +1032,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       if (selected) openCard("annotate", selected);
     },
     quick: () => {
+      const selected = toolbarSelected();
+      if (!selected) return;
       if (mode.kind === "quick") hide();
-      else if (mode.kind === "toolbar") openCard("quick", mode.selected);
+      else openCard("quick", selected);
     },
     prompt: () => {
       const selected = toolbarSelected();
@@ -1027,8 +1048,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     "dispatch-preset": (pressed) => {
       const id = pressed.getAttribute("data-preset-id");
       const text = id ? presetsById.get(id) : undefined;
-      if (!text) return;
+      if (!id || !text) return;
+      dispatchPresetId = id;
       dispatchField.value = text;
+      syncDispatchPresetSelection();
       syncDispatchDisabled();
       if (draftKey) drafts.update(draftKey, { dispatch: text });
       previewUsage();
@@ -1054,7 +1077,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       const open = targetList.hidden;
       targetList.hidden = !open;
       button("pick-target").setAttribute("aria-expanded", String(open));
-      placeCard();
+      placePanel();
     },
     target: (pressed) => {
       const agentId = pressed.getAttribute("data-agent-id");
@@ -1064,7 +1087,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       const selected = currentSelected();
       if (selected) renderTargetRow(selected);
       previewUsage();
-      placeCard();
+      placePanel();
     },
     instruction: (pressed) => {
       const id = pressed.getAttribute("data-instruction-id");
@@ -1098,14 +1121,12 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   panel.addEventListener("mousedown", onPanelPointerDown);
   panel.addEventListener("click", onPanelClick);
 
-  const replyButton = button("quick");
   const onReplyEnter: DomListener = () => {
     if (mode.kind !== "toolbar" || mode.copied) return;
     clearHoverTimer();
     hoverTimer = web.window.setTimeout(() => {
       hoverTimer = 0;
       if (mode.kind !== "toolbar" || mode.copied) return;
-      quickHoverRect = replyButton.getBoundingClientRect();
       openCard("quick", mode.selected, true);
     }, HOVER_MS);
   };
@@ -1194,7 +1215,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   };
   const onViewportChange: DomListener = () => {
     if (mode.kind === "toolbar") schedule();
-    else if (mode.kind !== "hidden") placeCard();
+    else if (mode.kind !== "hidden") placePanel();
   };
 
   const { document, window } = web;
@@ -1228,7 +1249,6 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       releaseCard();
       clearHoverTimer();
       quickHover = false;
-      quickHoverRect = null;
       replyButton.removeEventListener("pointerenter", onReplyEnter);
       replyButton.removeEventListener("pointerleave", onReplyLeave);
       document.removeEventListener("pointermove", onHoverPointerMove, true);
