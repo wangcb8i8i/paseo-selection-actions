@@ -4,7 +4,7 @@ Select any text in a Paseo chat or in an open file tab and act on it in place: l
 
 ## What it does
 
-Selecting text in a chat transcript or a file tab shows a toolbar over the selection with four paths and a copy button; in a conversation that was dispatched as a child agent it also shows **Feedback**. A card opened from the toolbar keeps the toolbar on top and expands below it inside the same panel; the Reply list also opens by hovering over Reply and closes when the pointer leaves the Reply button and its card.
+Selecting text in a chat transcript or a file tab shows a toolbar over the selection with four paths and a copy button; in a conversation that was dispatched as a child agent it also shows **Feedback**. A card opened from the toolbar keeps the toolbar on top and expands below it inside the same panel; the Reply list also opens by hovering over Reply and closes when the pointer leaves the toolbar and its card.
 
 - **批注** writes a comment on the passage (an empty comment still quotes the passage). Waiting annotations collect in an "N 条批注" pill above the composer; the next message you send carries every waiting annotation as a `<chat-selection>` or `<file-selection>` block. Clicking a badge or tinted passage in the chat opens its card; the pill's panel lists them with clear-all and send-now. Once an annotation goes out (with a message, send-now, or the Note card's send button), the plugin drops its record: the block inside the message is the only remaining copy, and the passage loses its badge and tint.
 - **快捷回复** lists the instruction presets that have 「出现在 Reply」 turned on, in settings order. Clicking one queues it to the conversation immediately, as the reply text plus the selected passage; it does not touch the composer draft.
