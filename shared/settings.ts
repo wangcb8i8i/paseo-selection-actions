@@ -44,9 +44,9 @@ export const DEFAULT_INSTRUCTION = "将用户的原始指令翻成以领域专�
 
 export const DEFAULT_PRESETS = [
   {
-    id: "follow-plan",
-    label: "Take action",
-    text: "Take action on this",
+    id: "go-ahead",
+    label: "Go ahead",
+    text: "Go ahead with this",
     inReply: true,
     inDispatch: true,
   },
