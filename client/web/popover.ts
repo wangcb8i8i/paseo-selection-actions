@@ -324,7 +324,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const promptField = makeField("prompt");
   const spawnField = makeField("spawn");
   const feedbackField = makeField("feedback");
-  noteField.addEventListener("input", () => persistDraft());
+  noteField.addEventListener("input", () => {
+    syncNoteDisabled();
+    persistDraft();
+  });
   promptField.addEventListener("input", () => {
     syncGenerateDisabled();
     persistDraft();
@@ -337,7 +340,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     persistDraft();
     previewUsage(PREVIEW_DEBOUNCE_MS);
   });
-  feedbackField.addEventListener("input", () => persistDraft());
+  feedbackField.addEventListener("input", () => {
+    syncFeedbackDisabled();
+    persistDraft();
+  });
   const visibleField = (): DomTextArea => {
     if (!noteField.hidden) return noteField;
     if (!promptField.hidden) return promptField;
@@ -521,6 +527,18 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     spawnGoButton.disabled = busy || spawnField.value.trim().length === 0;
   };
 
+  const syncNoteDisabled = () => {
+    if (mode.kind !== "annotate" && mode.kind !== "annotation") return;
+    const empty = noteField.value.trim().length === 0;
+    submitButton.disabled = busy || empty;
+    sendNoteButton.disabled = busy || empty;
+  };
+
+  const syncFeedbackDisabled = () => {
+    if (mode.kind !== "feedback") return;
+    feedbackGoButton.disabled = busy || feedbackField.value.trim().length === 0;
+  };
+
   const syncGenerateState = () => {
     if (mode.kind !== "prompt") return;
     const state = actions.generationOf(cardKey);
@@ -540,6 +558,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     }
     syncGenerateDisabled();
     syncSpawnDisabled();
+    syncNoteDisabled();
+    syncFeedbackDisabled();
   };
 
   const hide = () => {
@@ -755,10 +775,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     } else if (kind === "feedback") {
       feedbackField.value = saved.feedback;
     }
-    noteField.placeholder = "写一句批注（可留空，只引用原文）…";
+    noteField.placeholder = "写一句批注…";
     promptField.placeholder = "写一句你的要求，例如：把这段改短一点…";
     spawnField.placeholder = "写一句话，或点上面的预设…";
-    feedbackField.placeholder = "补充一句说明（可留空，只引用原文）…";
+    feedbackField.placeholder = "补充一句说明…";
     submitButton.hidden = kind !== "annotate";
     submitButton.textContent = "加入";
     sendNoteButton.hidden = kind !== "annotate";
@@ -767,6 +787,8 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     feedbackGoButton.hidden = kind !== "feedback";
     button("cancel").hidden = false;
     removeButton.hidden = true;
+    syncNoteDisabled();
+    syncFeedbackDisabled();
     renderTargetRow(selected);
     spawnPresetId = null;
     placePanel();
@@ -882,7 +904,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     showField(spawnField, false);
     showField(feedbackField, false);
     noteField.value = annotation.comment;
-    noteField.placeholder = "写一句批注（可留空，只引用原文）…";
+    noteField.placeholder = "写一句批注…";
     removeButton.hidden = false;
     button("cancel").hidden = true;
     submitButton.hidden = false;
@@ -894,6 +916,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     targetRow.hidden = true;
     candidatesNode.innerHTML = "";
     annotationAnchor = anchor;
+    syncNoteDisabled();
     placePanel();
     noteField.focus({ preventScroll: true });
     noteField.setSelectionRange(noteField.value.length, noteField.value.length);
@@ -927,6 +950,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
         return;
       }
       const text = noteField.value.trim();
+      if (!text) return;
       const key = draftKey;
       void run(async () => {
         await actions.annotate(current.selected.passage, target, text);
@@ -934,6 +958,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       });
     } else if (current.kind === "annotation") {
       const text = noteField.value.trim();
+      if (!text) return;
       void run(() => actions.save(current.annotation, text));
     }
   };
@@ -947,6 +972,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
       return;
     }
     const text = noteField.value.trim();
+    if (!text) return;
     const key = draftKey;
     void run(async () => {
       await actions.sendAnnotation(current.selected.passage, target, text);
@@ -1060,6 +1086,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
     if (passage.source !== "chat" || !passage.agentId) return;
     const agentId = passage.agentId;
     const comment = feedbackField.value.trim();
+    if (!comment) return;
     const key = draftKey;
     void run(async () => {
       await actions.handoff(passage, agentId, comment);
@@ -1252,8 +1279,10 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const onPointerDown: DomListener = (event) => {
     pointerDown = true;
     if (mode.kind === "hidden" || inside(event)) return;
-    if (mode.kind === "annotate") submit();
-    else hide();
+    if (mode.kind === "annotate") {
+      if (noteField.value.trim()) submit();
+      else hide();
+    } else hide();
   };
   const onPointerUp: DomListener = (event) => {
     pointerDown = false;

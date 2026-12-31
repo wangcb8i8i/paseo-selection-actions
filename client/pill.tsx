@@ -269,14 +269,18 @@ function EditRow({
 }) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [draft, setDraft] = useState(annotation.comment);
+  const commit = () => {
+    const text = draft.trim();
+    onDone(text ? text : null);
+  };
   return (
     <View style={styles.editRow}>
       <TextInput
         value={draft}
         onChangeText={setDraft}
-        onBlur={() => onDone(draft.trim())}
-        onSubmitEditing={() => onDone(draft.trim())}
-        placeholder="写一句批注（可留空，只引用原文）…"
+        onBlur={commit}
+        onSubmitEditing={commit}
+        placeholder="写一句批注…"
         placeholderTextColor={theme.colors.foregroundMuted}
         autoFocus
         multiline
