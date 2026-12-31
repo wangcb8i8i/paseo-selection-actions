@@ -1,4 +1,4 @@
-# 选区动作
+# Selection Actions
 
 Select any text in a Paseo chat or in an open file tab and act on it in place: leave an annotation that rides along with your next message, send one of your saved quick replies with the passage attached, have a configured LLM turn your rough instruction and the passage into a ready-to-send prompt, or hand the passage to a child agent in the same workspace.
 
@@ -16,7 +16,7 @@ A selection inside a chat belongs to that chat. A selection inside a file tab be
 
 ## Setup
 
-Open **Settings > Plugins > 选区动作** and fill in:
+Open **Settings > Plugins > Selection Actions** and fill in:
 
 - Instruction presets: button label and instruction text, in order, each with 「出现在 Reply」 and 「出现在 Spawn」 switches. Reply lists the presets with 「出现在 Reply」 on and Spawn lists the ones with 「出现在 Spawn」 on; a new preset has both on by default.
 - Instruction templates: named system instructions; the last one used is preselected next time.

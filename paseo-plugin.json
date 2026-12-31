@@ -1,7 +1,7 @@
 {
   "id": "selection-actions",
-  "name": "选区动作",
-  "description": "选中会话或文件里的文字：写批注随下一条消息发出、点快捷话术直接发、让配好的 LLM 改写出一条 prompt、派给子 agent 在后台去查。",
+  "name": "Selection Actions",
+  "description": "Select text in a chat or file tab and act on it where it is: leave a note that rides along with your next message, send a saved quick reply, have a configured LLM turn your instruction into a prompt, or hand the passage to a child agent.",
   "media": [],
   "requirements": {
     "paseo": ">=0.23.0"

@@ -65,7 +65,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
 
   if (settings.status === "loading") {
     return (
-      <SettingsSection title="选区动作">
+      <SettingsSection title="Selection Actions">
         <SettingsCard>
           <SettingsRow label="正在读取设置…" />
         </SettingsCard>
@@ -74,9 +74,9 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
   }
   if (settings.status === "error" || settings.status === "invalid") {
     return (
-      <SettingsSection title="选区动作">
+      <SettingsSection title="Selection Actions">
         <SettingsCard>
-          <SettingsRow label="选区动作设置不可用" error={settings.error} />
+          <SettingsRow label="Selection Actions 设置不可用" error={settings.error} />
           <SettingsAction label="重新读取" actionLabel="重试" onPress={() => void settings.reload()} />
         </SettingsCard>
       </SettingsSection>

@@ -718,7 +718,7 @@ export function installPopover(actions: PopoverActions, drafts: CardDraftStore):
   const emptyHint = (container: DomElement, what: string, tail = "") => {
     const line = web.document.createElement("div");
     line.setAttribute("class", "option-static");
-    line.textContent = `还没有可用的 ${what}，去「设置 → 选区动作」里添加${tail}`;
+    line.textContent = `还没有可用的 ${what}，去「设置 → Selection Actions」里添加${tail}`;
     container.appendChild(line);
   };
 

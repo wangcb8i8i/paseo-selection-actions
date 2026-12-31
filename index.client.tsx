@@ -5,7 +5,7 @@ import { SelectionActionsSettingsScreen } from "./client/settings";
 import { AnnotationStore } from "./client/store";
 import { installWebSelectionActions } from "./client/web";
 
-const TITLE = "选区动作";
+const TITLE = "Selection Actions";
 const SETTINGS_SCREEN_ID = "selection-actions";
 
 export default function contribute(client: PluginClientContext) {

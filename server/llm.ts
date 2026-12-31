@@ -40,7 +40,7 @@ function isLocalNetwork(hostname: string): boolean {
 /** Validates the endpoint and returns the URL to POST to. */
 export function chatCompletionsUrl(endpoint: Endpoint): URL {
   const base = endpoint.baseUrl.trim();
-  if (!base) throw new Error("还没有配置 LLM 端点（设置 → 选区动作 → LLM 端点）");
+  if (!base) throw new Error("还没有配置 LLM 端点（设置 → Selection Actions → LLM 端点）");
   if (!endpoint.model.trim()) throw new Error("还没有配置模型名");
   let url: URL;
   try {
