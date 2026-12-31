@@ -60,6 +60,8 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
   const testEndpoint = useRpc(testEndpointRpc);
   const [probe, setProbe] = useState<ProbeState | null>(null);
   const [probePending, setProbePending] = useState(false);
+  const [expandedPresetId, setExpandedPresetId] = useState<string | null>(null);
+  const [expandedInstructionId, setExpandedInstructionId] = useState<string | null>(null);
 
   if (settings.status === "loading") {
     return (
@@ -182,6 +184,11 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
     update({ ...values, presets: next });
   };
 
+  const removePreset = (id: string) => {
+    update({ ...values, presets: values.presets.filter((item) => item.id !== id) });
+    if (expandedPresetId === id) setExpandedPresetId(null);
+  };
+
   const editInstruction = (id: string, patch: Partial<Pick<InstructionTemplate, "name" | "body">>) =>
     update({
       ...values,
@@ -197,6 +204,7 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
       instructions: remaining,
       lastInstructionId: values.lastInstructionId === id ? "" : values.lastInstructionId,
     });
+    if (expandedInstructionId === id) setExpandedInstructionId(null);
   };
 
   const saveAction = (
@@ -218,69 +226,92 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           {values.presets.length === 0 ? (
             <SettingsRow label="还没有指令预设" hint="点下面的「新增」添加一条" />
           ) : (
-            values.presets.map((preset, index) => (
-              <View key={preset.id} style={rowStyle(theme, index)}>
-                <View style={headerRowStyle}>
-                  <TextInput
-                    value={preset.label}
-                    onChangeText={(label) => editPreset(preset.id, { label })}
-                    placeholder="按钮文字（留空则显示指令文本）"
-                    placeholderTextColor={theme.colors.foregroundMuted}
-                    accessibilityLabel="按钮文字"
-                    style={[inputStyle(theme), { flex: 1 }]}
-                  />
-                  <IconActionButton
-                    theme={theme}
-                    icon="chevron-up"
-                    accessibilityLabel={`把第 ${index + 1} 条上移`}
-                    disabled={index === 0}
-                    onPress={() => movePreset(index, -1)}
-                  />
-                  <IconActionButton
-                    theme={theme}
-                    icon="chevron-down"
-                    accessibilityLabel={`把第 ${index + 1} 条下移`}
-                    disabled={index === values.presets.length - 1}
-                    onPress={() => movePreset(index, 1)}
-                  />
-                  <IconActionButton
-                    theme={theme}
-                    icon="trash-2"
-                    accessibilityLabel={`删除第 ${index + 1} 条`}
-                    danger
-                    onPress={() =>
-                      update({ ...values, presets: values.presets.filter((item) => item.id !== preset.id) })
-                    }
-                  />
+            values.presets.map((preset, index) => {
+              const expanded = expandedPresetId === preset.id;
+              const toggleExpanded = () => setExpandedPresetId(expanded ? null : preset.id);
+              const text = preset.text.trim();
+              return (
+                <View key={preset.id} style={rowStyle(theme, index)}>
+                  <View style={listRowStyle}>
+                    <RowLabelInput
+                      theme={theme}
+                      value={preset.label}
+                      onChangeText={(label) => editPreset(preset.id, { label })}
+                      placeholder="按钮文字"
+                      accessibilityLabel={`第 ${index + 1} 条按钮文字`}
+                      width={148}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${expanded ? "收起" : "展开"}第 ${index + 1} 条`}
+                      accessibilityState={{ expanded }}
+                      onPress={toggleExpanded}
+                      style={previewStyle}
+                    >
+                      <Text numberOfLines={1} style={previewTextStyle(theme)}>
+                        {text || "（还没写指令文本）"}
+                      </Text>
+                      <Icon
+                        name={expanded ? "chevron-up" : "chevron-down"}
+                        size={16}
+                        color={theme.colors.foregroundMuted}
+                      />
+                    </Pressable>
+                    <MiniToggle
+                      theme={theme}
+                      label="Reply"
+                      accessibilityLabel={`第 ${index + 1} 条出现在 Reply`}
+                      value={preset.inReply}
+                      onValueChange={(inReply) => editPreset(preset.id, { inReply })}
+                    />
+                    <MiniToggle
+                      theme={theme}
+                      label="Spawn"
+                      accessibilityLabel={`第 ${index + 1} 条出现在 Spawn`}
+                      value={preset.inSpawn}
+                      onValueChange={(inSpawn) => editPreset(preset.id, { inSpawn })}
+                    />
+                  </View>
+                  {expanded ? (
+                    <View style={openBlockStyle}>
+                      <TextInput
+                        value={preset.text}
+                        onChangeText={(next) => editPreset(preset.id, { text: next })}
+                        placeholder="指令文本"
+                        placeholderTextColor={theme.colors.foregroundMuted}
+                        accessibilityLabel="指令文本"
+                        multiline
+                        style={[inputStyle(theme), { minHeight: 64, textAlignVertical: "top" as const }]}
+                      />
+                      <View style={openActionsStyle}>
+                        <View style={openSpacerStyle} />
+                        <IconActionButton
+                          theme={theme}
+                          icon="chevron-up"
+                          accessibilityLabel={`把第 ${index + 1} 条上移`}
+                          disabled={index === 0}
+                          onPress={() => movePreset(index, -1)}
+                        />
+                        <IconActionButton
+                          theme={theme}
+                          icon="chevron-down"
+                          accessibilityLabel={`把第 ${index + 1} 条下移`}
+                          disabled={index === values.presets.length - 1}
+                          onPress={() => movePreset(index, 1)}
+                        />
+                        <IconActionButton
+                          theme={theme}
+                          icon="trash-2"
+                          accessibilityLabel={`删除第 ${index + 1} 条`}
+                          danger
+                          onPress={() => removePreset(preset.id)}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
-                <TextInput
-                  value={preset.text}
-                  onChangeText={(text) => editPreset(preset.id, { text })}
-                  placeholder="指令文本"
-                  placeholderTextColor={theme.colors.foregroundMuted}
-                  accessibilityLabel="指令文本"
-                  multiline
-                  style={[inputStyle(theme), { minHeight: 64, textAlignVertical: "top" as const }]}
-                />
-                <View style={appearsRowStyle}>
-                  <Text style={{ fontSize: 12, color: theme.colors.foregroundMuted }}>出现于</Text>
-                  <ToggleSwitch
-                    theme={theme}
-                    label="Reply"
-                    accessibilityLabel="出现在 Reply"
-                    value={preset.inReply}
-                    onValueChange={(inReply) => editPreset(preset.id, { inReply })}
-                  />
-                  <ToggleSwitch
-                    theme={theme}
-                    label="Spawn"
-                    accessibilityLabel="出现在 Spawn"
-                    value={preset.inSpawn}
-                    onValueChange={(inSpawn) => editPreset(preset.id, { inSpawn })}
-                  />
-                </View>
-              </View>
-            ))
+              );
+            })
           )}
           {presetsInvalid ? (
             <SettingsRow label="有指令为空的预设" error="每条指令预设都需要填写「指令文本」" />
@@ -289,12 +320,14 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
             label="新增一条"
             actionLabel="新增"
             disabled={settings.saving}
-            onPress={() =>
+            onPress={() => {
+              const id = newId("preset");
               update({
                 ...values,
-                presets: [...values.presets, { id: newId("preset"), label: "", text: "", inReply: true, inSpawn: true }],
-              })
-            }
+                presets: [...values.presets, { id, label: "", text: "", inReply: true, inSpawn: true }],
+              });
+              setExpandedPresetId(id);
+            }}
           />
         </SettingsCard>
       </SettingsSection>
@@ -307,36 +340,64 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
           {values.instructions.length === 0 ? (
             <SettingsRow label="还没有指令模板" hint="至少留一套，否则无法生成 prompt" />
           ) : (
-            values.instructions.map((instruction, index) => (
-              <View key={instruction.id} style={rowStyle(theme, index)}>
-                <View style={headerRowStyle}>
-                  <TextInput
-                    value={instruction.name}
-                    onChangeText={(name) => editInstruction(instruction.id, { name })}
-                    placeholder="模板名称"
-                    placeholderTextColor={theme.colors.foregroundMuted}
-                    accessibilityLabel="模板名称"
-                    style={[inputStyle(theme), { flex: 1 }]}
-                  />
-                  <IconActionButton
-                    theme={theme}
-                    icon="trash-2"
-                    accessibilityLabel={`删除第 ${index + 1} 套指令`}
-                    danger
-                    onPress={() => removeInstruction(instruction.id)}
-                  />
+            values.instructions.map((instruction, index) => {
+              const expanded = expandedInstructionId === instruction.id;
+              const toggleExpanded = () => setExpandedInstructionId(expanded ? null : instruction.id);
+              const body = instruction.body.trim();
+              return (
+                <View key={instruction.id} style={rowStyle(theme, index)}>
+                  <View style={listRowStyle}>
+                    <RowLabelInput
+                      theme={theme}
+                      value={instruction.name}
+                      onChangeText={(name) => editInstruction(instruction.id, { name })}
+                      placeholder="模板名称"
+                      accessibilityLabel={`第 ${index + 1} 套模板名称`}
+                      width={168}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${expanded ? "收起" : "展开"}第 ${index + 1} 套`}
+                      accessibilityState={{ expanded }}
+                      onPress={toggleExpanded}
+                      style={previewStyle}
+                    >
+                      <Text numberOfLines={1} style={previewTextStyle(theme)}>
+                        {body || "（还没写指令正文）"}
+                      </Text>
+                      <Icon
+                        name={expanded ? "chevron-up" : "chevron-down"}
+                        size={16}
+                        color={theme.colors.foregroundMuted}
+                      />
+                    </Pressable>
+                  </View>
+                  {expanded ? (
+                    <View style={openBlockStyle}>
+                      <TextInput
+                        value={instruction.body}
+                        onChangeText={(next) => editInstruction(instruction.id, { body: next })}
+                        placeholder="指令正文"
+                        placeholderTextColor={theme.colors.foregroundMuted}
+                        accessibilityLabel="指令正文"
+                        multiline
+                        style={[inputStyle(theme), { minHeight: 96, textAlignVertical: "top" as const }]}
+                      />
+                      <View style={openActionsStyle}>
+                        <View style={openSpacerStyle} />
+                        <IconActionButton
+                          theme={theme}
+                          icon="trash-2"
+                          accessibilityLabel={`删除第 ${index + 1} 套指令`}
+                          danger
+                          onPress={() => removeInstruction(instruction.id)}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
                 </View>
-                <TextInput
-                  value={instruction.body}
-                  onChangeText={(body) => editInstruction(instruction.id, { body })}
-                  placeholder="指令正文"
-                  placeholderTextColor={theme.colors.foregroundMuted}
-                  accessibilityLabel="指令正文"
-                  multiline
-                  style={[inputStyle(theme), { minHeight: 96, textAlignVertical: "top" as const }]}
-                />
-              </View>
-            ))
+              );
+            })
           )}
           {instructionsInvalid ? (
             <SettingsRow label="有名称或正文为空的模板" error="每套指令都需要名称和正文" />
@@ -345,12 +406,11 @@ export function SelectionActionsSettingsScreen({ theme }: PluginSurfaceProps) {
             label="新增一套"
             actionLabel="新增"
             disabled={settings.saving}
-            onPress={() =>
-              update({
-                ...values,
-                instructions: [...values.instructions, { id: newId("instruction"), name: "", body: "" }],
-              })
-            }
+            onPress={() => {
+              const id = newId("instruction");
+              update({ ...values, instructions: [...values.instructions, { id, name: "", body: "" }] });
+              setExpandedInstructionId(id);
+            }}
           />
         </SettingsCard>
       </SettingsSection>
@@ -593,7 +653,43 @@ function IconActionButton({ theme, icon, accessibilityLabel, disabled, danger, o
   );
 }
 
-interface ToggleSwitchProps {
+interface RowLabelInputProps {
+  theme: Theme;
+  value: string;
+  onChangeText(text: string): void;
+  placeholder: string;
+  accessibilityLabel: string;
+  width: number;
+}
+
+function RowLabelInput({ theme, value, onChangeText, placeholder, accessibilityLabel, width }: RowLabelInputProps) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      value={value}
+      onChangeText={onChangeText}
+      placeholder={placeholder}
+      placeholderTextColor={theme.colors.foregroundMuted}
+      accessibilityLabel={accessibilityLabel}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        width,
+        flexShrink: 0,
+        paddingHorizontal: 6,
+        paddingVertical: 5,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderColor: focused ? theme.colors.accent : "transparent",
+        backgroundColor: focused ? theme.colors.surface0 : "transparent",
+        color: theme.colors.foreground,
+        fontSize: 13,
+      }}
+    />
+  );
+}
+
+interface MiniToggleProps {
   theme: Theme;
   label: string;
   accessibilityLabel: string;
@@ -601,47 +697,49 @@ interface ToggleSwitchProps {
   onValueChange(value: boolean): void;
 }
 
-function ToggleSwitch({ theme, label, accessibilityLabel, value, onValueChange }: ToggleSwitchProps) {
+function MiniToggle({ theme, label, accessibilityLabel, value, onValueChange }: MiniToggleProps) {
   return (
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value }}
       onPress={() => onValueChange(!value)}
-      style={switchRowStyle}
+      hitSlop={6}
+      style={miniToggleStyle}
     >
       <View
         style={{
-          width: 34,
-          height: 20,
-          borderRadius: 10,
-          padding: 2,
-          borderWidth: 1,
-          borderColor: value ? theme.colors.accent : theme.colors.border,
-          backgroundColor: value ? theme.colors.accent : theme.colors.surface2,
-          alignItems: value ? "flex-end" : "flex-start",
-          justifyContent: "center",
+          width: 6,
+          height: 6,
+          borderRadius: 3,
+          backgroundColor: value ? theme.colors.accent : theme.colors.border,
         }}
-      >
-        <View
-          style={{
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            backgroundColor: value ? theme.colors.accentForeground : theme.colors.foregroundMuted,
-          }}
-        />
-      </View>
-      <Text style={{ fontSize: 13, color: value ? theme.colors.foreground : theme.colors.foregroundMuted }}>
+      />
+      <Text style={{ fontSize: 11, color: value ? theme.colors.foreground : theme.colors.foregroundMuted }}>
         {label}
       </Text>
     </Pressable>
   );
 }
 
-const headerRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 2 };
-const appearsRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 16, flexWrap: "wrap" as const };
-const switchRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 8 };
+const listRowStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 8, minHeight: 40 };
+const previewStyle = {
+  flexDirection: "row" as const,
+  alignItems: "center" as const,
+  gap: 6,
+  flex: 1,
+  minWidth: 0,
+  paddingVertical: 6,
+  borderRadius: 6,
+};
+const openBlockStyle = { gap: 8 };
+const openActionsStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 2 };
+const openSpacerStyle = { flex: 1 };
+const miniToggleStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 4, paddingVertical: 4 };
+
+function previewTextStyle(theme: Theme) {
+  return { flex: 1, minWidth: 0, fontSize: 12, color: theme.colors.foregroundMuted };
+}
 
 function rowStyle(theme: Theme, index: number) {
   return {
