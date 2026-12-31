@@ -60,7 +60,7 @@ export const DEFAULT_PRESETS = [
   {
     id: "explain-why",
     label: "Explain why",
-    text: "Why is this the case？ Walk me through the reasoning.",
+    text: "Why is this the case? Walk me through the conclusion with concrete example.",
     inReply: true,
     inSpawn: true,
   },
