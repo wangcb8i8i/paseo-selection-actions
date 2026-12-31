@@ -40,7 +40,7 @@ export const contextLimitsSchema = z.object({
     .default(PROMPT_LIMITS.contextTurns),
 });
 
-export const DEFAULT_INSTRUCTION = "将用户的原始指令翻成以领域专家口吻说出的等价指令";
+export const DEFAULT_INSTRUCTION = "从用户的原始表述中解读其意图，并以领域专家口吻说出等价指令";
 
 export const DEFAULT_PRESETS = [
   {
